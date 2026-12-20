@@ -1,0 +1,113 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+
+import type * as CherryStudioUi from '@cherrystudio/ui'
+
+import { AppMarkdown } from '../AppMarkdown'
+import { MarkdownHostProvider } from '../MarkdownHostProvider'
+
+vi.mock('@cherrystudio/ui', async (importOriginal) => importOriginal<typeof CherryStudioUi>())
+vi.mock('react-i18next', () => {
+  const t = (key: string) => key
+  return { useTranslation: () => ({ t }) }
+})
+
+const table = '| Name | Value |\n| --- | --- |\n| Result | 42 |'
+
+describe('Markdown table host capabilities', () => {
+  it('copies only the table source and exports its rendered cells', async () => {
+    const user = userEvent.setup()
+    const copyRichContent = vi.fn()
+    const exportTableAsExcel = vi.fn().mockResolvedValue(true)
+    render(
+      <MarkdownHostProvider copyRichContent={copyRichContent} exportTableAsExcel={exportTableAsExcel}>
+        <AppMarkdown>{`Before\n\n${table}\n\nAfter`}</AppMarkdown>
+      </MarkdownHostProvider>
+    )
+    await user.click(screen.getByRole('button', { name: 'common.copy' }))
+    expect(copyRichContent).toHaveBeenCalledWith(
+      { plainText: table, html: expect.stringContaining('<td>42</td>') },
+      { successMessage: 'message.copied' }
+    )
+    await user.click(screen.getByRole('button', { name: 'common.export.excel' }))
+    expect(exportTableAsExcel).toHaveBeenCalledWith([
+      ['Name', 'Value'],
+      ['Result', '42']
+    ])
+  })
+
+  it('shows table content without actions when no host provides them', () => {
+    render(<AppMarkdown>{table}</AppMarkdown>)
+    expect(screen.getByRole('cell', { name: '42' })).toBeVisible()
+    expect(screen.queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('reports a failed copy and permits retry', async () => {
+    const user = userEvent.setup()
+    const copyRichContent = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('Clipboard unavailable'))
+      .mockResolvedValue(undefined)
+    const notifyError = vi.fn()
+    render(
+      <MarkdownHostProvider copyRichContent={copyRichContent} notifyError={notifyError}>
+        <AppMarkdown>{table}</AppMarkdown>
+      </MarkdownHostProvider>
+    )
+    await user.click(screen.getByRole('button', { name: 'common.copy' }))
+    expect(notifyError).toHaveBeenCalledWith('message.copy.failed')
+    await user.click(screen.getByRole('button', { name: 'common.copy' }))
+    expect(copyRichContent).toHaveBeenLastCalledWith(
+      { plainText: table, html: expect.stringContaining('<td>42</td>') },
+      { successMessage: 'message.copied' }
+    )
+    expect(copyRichContent).toHaveBeenCalledTimes(2)
+  })
+})
+
+it('appends to one table without revisiting earlier links and copies and exports all rows', async () => {
+  const user = userEvent.setup()
+  const copyRichContent = vi.fn()
+  const exportTableAsExcel = vi.fn()
+  const link = vi.fn(() => <a href="#result">result</a>)
+  const prefix =
+    '| Name | Value |\n| --- | ---: |\n| [result](#result) | 0 |\n' +
+    Array.from({ length: 24 }, (_, i) => `| row | ${i + 1} |\n`).join('')
+  const answer = (text: string) => (
+    <MarkdownHostProvider copyRichContent={copyRichContent} exportTableAsExcel={exportTableAsExcel}>
+      <AppMarkdown isStreaming components={{ a: link }}>
+        {text}
+      </AppMarkdown>
+    </MarkdownHostProvider>
+  )
+  const view = render(answer(prefix))
+  const first = screen.getAllByRole('row')[1]
+  link.mockClear()
+  const source = prefix + '| **last** | 25 |'
+  view.rerender(answer(source))
+  expect(screen.getAllByRole('table')).toHaveLength(1)
+  expect(screen.getAllByRole('row')[1]).toBe(first)
+  expect(link).not.toHaveBeenCalled()
+  expect(screen.getAllByRole('row')).toHaveLength(27)
+  const body = view.container.querySelector('tbody')!
+  expect([...body.childNodes].every((node) => node.nodeName === 'TR')).toBe(true)
+  await user.click(screen.getByRole('button', { name: 'common.copy' }))
+  expect(copyRichContent).toHaveBeenCalledWith(expect.objectContaining({ plainText: source }), expect.anything())
+  await user.click(screen.getByRole('button', { name: 'common.export.excel' }))
+  expect(exportTableAsExcel.mock.calls[0][0]).toHaveLength(27)
+  expect(exportTableAsExcel.mock.calls[0][0].at(-1)).toEqual(['last', '25'])
+  view.rerender(answer(source.replace('| row | 11 |', '| changed | 11 |')))
+  expect(screen.getByText('changed')).toBeInTheDocument()
+})
+
+it('preserves alignment and escaped pipes in later rows when streaming finishes', () => {
+  const source = '| Key | Value |\n| --- | ---: |\n' + '| a | b |\n'.repeat(16) + '| x\\|y | **end** |'
+  const view = render(<AppMarkdown isStreaming>{source}</AppMarkdown>)
+  const row = screen.getAllByRole('row').at(-1)!
+  expect(row.firstElementChild).toHaveTextContent('x|y')
+  expect(row.lastElementChild).toHaveStyle({ textAlign: 'right' })
+  view.rerender(<AppMarkdown>{source}</AppMarkdown>)
+  expect(screen.getAllByRole('row').at(-1)).toBe(row)
+  expect(screen.getAllByRole('columnheader')).toHaveLength(2)
+})

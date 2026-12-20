@@ -1,0 +1,188 @@
+import type { BrowserWindow } from 'electron'
+import { Menu } from 'electron'
+
+import { loggerService } from '@logger'
+import { type NativeMenuItem, toElectronMenuTemplate } from '@main/services/menu/adapters/nativeMenuAdapter'
+import type {
+  MenuAnchor,
+  NativePopupMenuItem,
+  NativePopupMenuModel,
+  NativePopupMenuResult
+} from '@shared/types/command'
+import { type CommandId, findCommandDefinition } from '@shared/utils/command'
+
+const logger = loggerService.withContext('nativePopupMenu')
+
+/**
+ * Materializes a renderer-supplied command popup menu into an Electron native
+ * menu. The caller (CommandService) owns command execution, so it passes an
+ * {@link ExecuteCommand} callback that runs the command in main when it is
+ * executable and reports whether it did. Commands that can't run in main are
+ * returned to the caller so the renderer runtime can handle them.
+ */
+export type ExecuteCommand = (command: CommandId, window?: BrowserWindow) => boolean
+
+const nativePopupMenuLocations = new Set([
+  'resource.context',
+  'chat.input.toolbar',
+  'command.palette',
+  'chat.input.tools.context',
+  'chat.message.context',
+  'topic.context'
+])
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null
+
+const isCommandId = (value: unknown): value is CommandId =>
+  typeof value === 'string' && findCommandDefinition(value as CommandId) !== undefined
+
+const isMenuAnchor = (value: unknown): value is MenuAnchor => {
+  if (value === undefined) return true
+  if (!isRecord(value)) return false
+  return (
+    (value.x === undefined || typeof value.x === 'number') && (value.y === undefined || typeof value.y === 'number')
+  )
+}
+
+const isNativePopupMenuItem = (value: unknown): value is NativePopupMenuItem<CommandId> => {
+  if (!isRecord(value) || typeof value.type !== 'string') {
+    return false
+  }
+
+  if (value.type === 'separator') {
+    return true
+  }
+
+  if (value.type === 'command') {
+    return (
+      isCommandId(value.command) &&
+      typeof value.label === 'string' &&
+      typeof value.enabled === 'boolean' &&
+      (value.disabledReason === undefined || typeof value.disabledReason === 'string') &&
+      (value.checked === undefined || typeof value.checked === 'boolean') &&
+      (value.destructive === undefined || typeof value.destructive === 'boolean') &&
+      (value.iconKey === undefined || typeof value.iconKey === 'string') &&
+      typeof value.shortcutLabel === 'string' &&
+      (value.accelerator === undefined || typeof value.accelerator === 'string')
+    )
+  }
+
+  if (value.type === 'custom') {
+    return (
+      typeof value.id === 'string' &&
+      typeof value.label === 'string' &&
+      (value.enabled === undefined || typeof value.enabled === 'boolean') &&
+      (value.disabledReason === undefined || typeof value.disabledReason === 'string') &&
+      (value.checked === undefined || typeof value.checked === 'boolean') &&
+      (value.shortcutLabel === undefined || typeof value.shortcutLabel === 'string') &&
+      (value.accelerator === undefined || typeof value.accelerator === 'string')
+    )
+  }
+
+  if (value.type === 'submenu') {
+    return (
+      typeof value.label === 'string' &&
+      typeof value.enabled === 'boolean' &&
+      (value.disabledReason === undefined || typeof value.disabledReason === 'string') &&
+      (value.iconKey === undefined || typeof value.iconKey === 'string') &&
+      Array.isArray(value.children) &&
+      value.children.every(isNativePopupMenuItem)
+    )
+  }
+
+  return false
+}
+
+const isNativePopupMenuModel = (value: unknown): value is NativePopupMenuModel<CommandId> =>
+  isRecord(value) &&
+  typeof value.location === 'string' &&
+  (nativePopupMenuLocations.has(value.location) ||
+    /^(?:agent\.(?:session|message|group)|assistant\.group|workspace\.group|topic|plugin\.[\w-]+)\.[\w.-]+$/.test(
+      value.location
+    )) &&
+  Array.isArray(value.items) &&
+  value.items.every(isNativePopupMenuItem)
+
+const toNativeMenuItems = (
+  items: readonly NativePopupMenuItem<CommandId>[],
+  settle: (result?: NativePopupMenuResult<CommandId>) => void
+): NativeMenuItem[] =>
+  items.map((item) => {
+    if (item.type === 'custom') {
+      return {
+        type: 'custom',
+        label: item.label,
+        enabled: item.enabled,
+        disabledReason: item.disabledReason,
+        checked: item.checked,
+        accelerator: item.accelerator,
+        click: () => settle({ type: 'custom', id: item.id })
+      }
+    }
+
+    if (item.type === 'submenu') {
+      return {
+        type: 'submenu',
+        label: item.label,
+        enabled: item.enabled,
+        disabledReason: item.disabledReason,
+        iconKey: item.iconKey,
+        children: toNativeMenuItems(item.children, settle)
+      }
+    }
+
+    return item
+  })
+
+export function showNativePopupMenu(
+  window: BrowserWindow | undefined,
+  model: unknown,
+  anchor: unknown,
+  executeCommand: ExecuteCommand
+): Promise<NativePopupMenuResult<CommandId> | undefined> {
+  if (!isNativePopupMenuModel(model) || !isMenuAnchor(anchor)) {
+    logger.warn('Rejected invalid native command popup menu payload')
+    return Promise.resolve(undefined)
+  }
+
+  return new Promise((resolve) => {
+    let settled = false
+    const settle = (result?: NativePopupMenuResult<CommandId>) => {
+      if (settled) {
+        return
+      }
+      settled = true
+      resolve(result)
+    }
+
+    const runCommand = (command: CommandId): void => {
+      if (executeCommand(command, window)) {
+        settle(undefined)
+        return
+      }
+      settle({ type: 'command', command })
+    }
+
+    try {
+      const template = toElectronMenuTemplate(toNativeMenuItems(model.items, settle), {
+        registerAccelerator: false,
+        executeCommand: runCommand
+      })
+      if (!template.length) {
+        settle(undefined)
+        return
+      }
+
+      const menu = Menu.buildFromTemplate(template)
+      menu.popup({
+        window,
+        x: anchor?.x,
+        y: anchor?.y,
+        callback: () => settle(undefined)
+      })
+    } catch (error) {
+      logger.error('Failed to show native command popup menu', error as Error)
+      settle(undefined)
+    }
+  })
+}

@@ -1,0 +1,47 @@
+import { getToolName, isToolUIPart } from 'ai'
+
+import { GENERATE_IMAGE_TOOL_NAME, generateImageOutputSchema } from '@shared/ai/builtinTools'
+import { stripCherryBuiltinPrefixes } from '@shared/ai/tools/cherryToolIdentity'
+import { isDeferredToolOutput } from '@shared/ai/transport'
+import type { CherryMessagePart } from '@shared/data/types/message'
+
+import { parseCallToolResult } from '../model/normalizeToolOutput'
+import { projectToolCall } from '../model/projectToolCall'
+import { getToolCallRawOutput } from '../model/toolCallView'
+
+export function isGenerateImageToolName(toolName: string): boolean {
+  return stripCherryBuiltinPrefixes(toolName) === GENERATE_IMAGE_TOOL_NAME
+}
+
+export function parseGeneratedImageOutput(response: unknown) {
+  const outputParse = generateImageOutputSchema.safeParse(response)
+  const mcpOutputParse = parseCallToolResult(response, { allowUnwrappedArray: true })
+  return {
+    items: outputParse.success ? outputParse.data : [],
+    inlineUrls:
+      mcpOutputParse && mcpOutputParse.isError !== true
+        ? mcpOutputParse.content.flatMap((item) =>
+            item.type === 'image' && item.data
+              ? [`data:${item.mimeType ?? 'image/png'};base64,${item.data}`]
+              : item.type === 'resource_link' &&
+                  item.mimeType?.startsWith('image/') &&
+                  item.uri.startsWith('cherry-media://tool-result/')
+                ? [item.uri]
+                : []
+          )
+        : []
+  }
+}
+
+export function isGeneratedImageResultPart(part: CherryMessagePart): boolean {
+  if (!isToolUIPart(part) || part.state !== 'output-available' || !isGenerateImageToolName(getToolName(part))) {
+    return false
+  }
+
+  const view = projectToolCall(part)
+  if (!view) return false
+  const rawOutput = getToolCallRawOutput(view)
+  if (isDeferredToolOutput(rawOutput)) return true
+  const { inlineUrls, items } = parseGeneratedImageOutput(rawOutput)
+  return inlineUrls.length > 0 || items.length > 0
+}

@@ -1,0 +1,294 @@
+/**
+ * PreToolUse / PostToolUse hook assembly for a Claude Code session.
+ *
+ * Policy lives in the declarative guard table (guardRules.ts) and is enforced by ONE hook that
+ * evaluates it — new policy is a table row, never a new hook. The remaining hooks are mechanical
+ * (context injection, timing), kept separate so the SDK's
+ * parallel fold still runs them when the guard denies.
+ *
+ * All hooks resolve live session state (policy snapshot, interaction state) by
+ * session id at fire-time through ClaudeCodeSessionStateService — never by closure capture — so a
+ * warm-pooled query's prewarm-baked hooks observe mid-session updates.
+ */
+
+import type { HookCallback, HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
+
+import { application } from '@application'
+import { loggerService } from '@logger'
+import {
+  CHERRY_MCP_SERVER,
+  findBuiltinToolPolicy,
+  resolveDelegationApproval,
+  toMcpRuntimeName
+} from '@main/ai/toolApproval/builtinToolPolicy'
+import { runsInSandbox } from '@main/ai/toolApproval/toolGuards'
+import { MOVE_TO_TRASH_TOOL_NAME } from '@main/ai/tools/moveToTrash'
+import { SAVE_ATTACHMENT_TOOL_NAME } from '@main/ai/tools/saveAttachment'
+
+import { BASH_NO_PROGRESS_HARD_THRESHOLD, BASH_NO_PROGRESS_THRESHOLD, BASH_RUN_BREAK_TOOLS } from './bashNoProgress'
+import { evaluateClaudeToolGuards } from './guardRules'
+import { createClaudeCodeIdentityHooks } from './identityHooks'
+import { sandboxEscapeGuidance } from './sandboxSettings'
+import { checkSkillRuntimeDependencies, SKILL_TOOL_NAME } from './skillDependencies'
+import type { ClaudeCodeSettings } from './types'
+
+const logger = loggerService.withContext('ClaudeCodeHooks')
+const EXIT_PLAN_MODE_TOOL_NAME = 'ExitPlanMode'
+
+// Tools whose successful completion mutates the workspace and therefore breaks a no-progress run:
+// the native edit tools, plus the assistant-files MCP tools (referenced by runtime name).
+const RUN_BREAK_TOOLS: ReadonlySet<string> = new Set([
+  ...BASH_RUN_BREAK_TOOLS,
+  toMcpRuntimeName({ serverName: CHERRY_MCP_SERVER.ASSISTANT_FILES, toolName: SAVE_ATTACHMENT_TOOL_NAME }),
+  toMcpRuntimeName({ serverName: CHERRY_MCP_SERVER.ASSISTANT_FILES, toolName: MOVE_TO_TRASH_TOOL_NAME })
+])
+
+const sessionState = () => application.get('ClaudeCodeSessionStateService')
+
+export function surfaceExitPlanModeInput(
+  sessionId: string,
+  toolName: string,
+  input: Record<string, unknown> | undefined,
+  toolCallId: string | undefined
+): void {
+  if (toolName !== EXIT_PLAN_MODE_TOOL_NAME || !toolCallId || typeof input?.plan !== 'string' || !input.plan.trim()) {
+    return
+  }
+  sessionState().peekToolApprovalEmitter(sessionId)?.emitInput?.({ toolCallId, toolName, input })
+}
+
+export interface ClaudeCodeHookContext {
+  sessionId: string
+  cwd: string
+  agentDataPath: string
+  skillRoots?: readonly string[]
+  /** Static per-session agent facts consumed by the guard table's `appliesTo` scoping. */
+  builtinRole: string | undefined
+  /** Cherry-owned MCP servers mounted for this session. */
+  mountedServers: ReadonlySet<string>
+  /** Loaded plugin directories by manifest name; indexed once per session. */
+  pluginDirectories: ReadonlyMap<string, string>
+  supportsImages: boolean
+  /** Whether this connection's Bash runs in a verified sandbox; fixed for the connection's lifetime. */
+  sandboxed: boolean
+}
+
+export function buildClaudeCodeHooks(ctx: ClaudeCodeHookContext): ClaudeCodeSettings['hooks'] {
+  const { sessionId, cwd, agentDataPath } = ctx
+
+  // The single policy hook: evaluates the guard table with a fire-time context snapshot. Runs as a
+  // PreToolUse hook (not in canUseTool) because hooks fire under every permission mode, while the
+  // SDK skips canUseTool on auto-approved paths.
+  const toolGuardHook: HookCallback = async (input, toolUseId, options): Promise<HookJSONOutput> => {
+    if (input.hook_event_name !== 'PreToolUse' && input.hook_event_name !== 'PreSkillShellCommand') return {}
+    const toolName = input.tool_name
+    const toolInput = input.tool_input as Record<string, unknown> | undefined
+    surfaceExitPlanModeInput(sessionId, toolName, toolInput, toolUseId)
+    const snapshot = sessionState().getToolPolicySnapshot(sessionId)
+    if (!snapshot || snapshot.permissionModePending) {
+      return {
+        hookSpecificOutput: {
+          hookEventName: input.hook_event_name,
+          permissionDecision: 'deny',
+          permissionDecisionReason: 'Tool policy not ready'
+        }
+      }
+    }
+    const permissionMode = snapshot.getPermissionMode()
+    const interaction = application.get('AgentSessionRuntimeService').getInteractionState(sessionId)
+    const decision = await evaluateClaudeToolGuards(
+      {
+        toolName,
+        input: toolInput,
+        permissionMode,
+        builtinRole: ctx.builtinRole,
+        mountedServers: ctx.mountedServers,
+        pluginDirectories: ctx.pluginDirectories,
+        cwd,
+        agentDataPath,
+        skillRoots: ctx.skillRoots,
+        signal: options?.signal,
+        supportsImages: ctx.supportsImages,
+        interaction,
+        fromSubagent: input.agent_id !== undefined,
+        sandboxed: ctx.sandboxed,
+        isDisabled: (name) => snapshot.isDisabled(name),
+        bashNoProgressRun: (command) => sessionState().getBashNoProgressRun(sessionId, command, input.agent_id)
+      },
+      (name) => snapshot.resolve(name)
+    )
+    if (snapshot.permissionModePending || snapshot.getPermissionMode() !== permissionMode) {
+      return {
+        hookSpecificOutput: {
+          hookEventName: input.hook_event_name,
+          permissionDecision: 'deny',
+          permissionDecisionReason: 'Tool policy changed during approval'
+        }
+      }
+    }
+    if (input.hook_event_name === 'PreSkillShellCommand') {
+      // Inline commands have no interactive approval surface.
+      return decision
+        ? {
+            hookSpecificOutput: {
+              hookEventName: input.hook_event_name,
+              permissionDecision: 'deny',
+              permissionDecisionReason: decision.reason
+            }
+          }
+        : {}
+    }
+    if (!decision) {
+      if (
+        findBuiltinToolPolicy(toolName, ctx.mountedServers)?.approval === 'delegation' &&
+        resolveDelegationApproval(snapshot.getPermissionMode(), interaction) === 'allow'
+      ) {
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
+      }
+      // Soft tier of the bash-repeat-no-progress guard (the hard deny is the guard rule): the
+      // first call past the soft threshold is allowed with a one-shot warning so the model can
+      // self-correct; exactly-at-threshold fires it once, before the run grows past it.
+      if ((toolName === 'Bash' || toolName === 'PowerShell') && typeof toolInput?.command === 'string') {
+        const run = sessionState().getBashNoProgressRun(sessionId, toolInput.command, input.agent_id)
+        if (run === BASH_NO_PROGRESS_THRESHOLD) {
+          return {
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              additionalContext: `Loop warning: this exact ${toolName} command has already run ${run} times in a row with byte-identical output, and is denied outright once the run reaches ${BASH_NO_PROGRESS_HARD_THRESHOLD}. If you are waiting for a change, make the edit first; if you are stuck, diagnose the cause or report the blocker instead of retrying.`
+            }
+          }
+        }
+      }
+      if ((toolName === 'Bash' || toolName === 'PowerShell') && permissionMode === 'auto')
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow' } }
+      return {}
+    }
+    if (decision.effect === 'deny') {
+      logger.info('Tool guard denied a tool call', { sessionId, toolName, ruleId: decision.ruleId })
+    }
+    return {
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: decision.effect,
+        permissionDecisionReason: decision.reason
+      }
+    }
+  }
+
+  // Advisory half of the skill dependency check (the blocking half is a guard rule): an unresolved
+  // dependency that cannot be *proven* absent is surfaced to the model so it reports the failure
+  // instead of substituting unrelated output.
+  const skillDependencyAdvisoryHook: HookCallback = async (input): Promise<HookJSONOutput> => {
+    if (!input || input.hook_event_name !== 'PreToolUse') return {}
+    if (input.tool_name !== SKILL_TOOL_NAME) return {}
+    const skillName = (input.tool_input as Record<string, unknown> | undefined)?.skill
+    if (typeof skillName !== 'string' || !skillName) return {}
+
+    const { warning } = await checkSkillRuntimeDependencies(skillName, cwd, ctx.pluginDirectories)
+    if (!warning) return {}
+    logger.debug('Skill declares unresolved runtime dependencies', { sessionId, skillName, warning })
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: warning } }
+  }
+
+  // Subagent Bash history is scoped per agent_id; when the subagent stops, its scope is dropped so
+  // long-lived sessions don't retain every completed child's history until whole-session disposal.
+  const subagentStopHook: HookCallback = async (input): Promise<HookJSONOutput> => {
+    if (!input || input.hook_event_name !== 'SubagentStop') return {}
+    sessionState().disposeBashScope(sessionId, input.agent_id)
+    return {}
+  }
+
+  // Feeds the bash-repeat-no-progress guard rule. History is scoped per agent: subagent hook
+  // events carry agent_id, and a child's repeated calls must not poison the parent's run
+  // detection (and vice versa). A user interrupt (Esc) is a deliberate stop, so it counts as
+  // progress and CLEARS the signal — merely skipping the recording would leave a trailing run in
+  // place and the user's next retry would still be denied. Esc surfaces either as
+  // PostToolUseFailure with is_interrupt, or as PostToolUse whose Bash tool_response carries
+  // interrupted: true.
+  const bashOutcomeHook: HookCallback = async (input): Promise<HookJSONOutput> => {
+    if (!input || (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure')) {
+      return {}
+    }
+    const agentId = input.agent_id
+
+    if (input.tool_name !== 'Bash' && input.tool_name !== 'PowerShell') {
+      // A completed mutating tool changed the workspace: break the run so a verifier still printing
+      // the same remaining errors is not misread as a stuck loop. Read-only tools do not break it —
+      // an agent alternating Bash with Read is still looping.
+      if (input.hook_event_name === 'PostToolUse' && RUN_BREAK_TOOLS.has(input.tool_name)) {
+        sessionState().recordBashRunBreak(sessionId, agentId)
+      }
+      return {}
+    }
+
+    const command = (input.tool_input as { command?: unknown } | undefined)?.command
+    if (typeof command !== 'string') return {}
+
+    if (input.hook_event_name === 'PostToolUseFailure') {
+      if (input.is_interrupt === true) {
+        sessionState().recordBashRunBreak(sessionId, agentId)
+        return {}
+      }
+      sessionState().recordBashOutcome(sessionId, command, input.error, true, agentId)
+      return {}
+    }
+
+    const response = input.tool_response
+    if (
+      typeof response === 'object' &&
+      response !== null &&
+      (response as { interrupted?: unknown }).interrupted === true
+    ) {
+      sessionState().recordBashRunBreak(sessionId, agentId)
+      return {}
+    }
+    sessionState().recordBashOutcome(sessionId, command, response, false, agentId)
+    return {}
+  }
+
+  // A network denial alone does not lead every model to the escape, so the result says how to ask.
+  const sandboxEscapeGuidanceHook: HookCallback = async (input): Promise<HookJSONOutput> => {
+    if (!input || (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure')) {
+      return {}
+    }
+    const toolInput = input.tool_input as Record<string, unknown> | undefined
+    if (!runsInSandbox({ toolName: input.tool_name, input: toolInput, sandboxed: ctx.sandboxed })) return {}
+    const output =
+      input.hook_event_name === 'PostToolUseFailure' ? input.error : JSON.stringify(input.tool_response ?? '')
+    const guidance = sandboxEscapeGuidance(output)
+    return guidance ? { hookSpecificOutput: { hookEventName: input.hook_event_name, additionalContext: guidance } } : {}
+  }
+
+  const postToolTimingHook: HookCallback = async (input): Promise<HookJSONOutput> => {
+    if (!input || (input.hook_event_name !== 'PostToolUse' && input.hook_event_name !== 'PostToolUseFailure')) {
+      return {}
+    }
+    const toolCallId = input.tool_use_id
+    const toolName = input.tool_name
+    const durationMs = input.duration_ms
+    if (
+      typeof toolCallId !== 'string' ||
+      typeof toolName !== 'string' ||
+      typeof durationMs !== 'number' ||
+      !Number.isFinite(durationMs) ||
+      durationMs < 0
+    ) {
+      return {}
+    }
+    application.get('AgentSessionRuntimeService').recordToolExecutionTiming(sessionId, {
+      toolCallId,
+      toolName,
+      durationMs
+    })
+    return {}
+  }
+
+  return {
+    ...createClaudeCodeIdentityHooks(agentDataPath),
+    PreSkillShellCommand: [{ hooks: [toolGuardHook], onFailure: 'block' }],
+    PreToolUse: [{ hooks: [toolGuardHook], onFailure: 'block' }, { hooks: [skillDependencyAdvisoryHook] }],
+    PostToolUse: [{ hooks: [postToolTimingHook, bashOutcomeHook, sandboxEscapeGuidanceHook] }],
+    PostToolUseFailure: [{ hooks: [postToolTimingHook, bashOutcomeHook, sandboxEscapeGuidanceHook] }],
+    SubagentStop: [{ hooks: [subagentStopHook] }]
+  }
+}

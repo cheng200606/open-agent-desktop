@@ -1,0 +1,9 @@
+[submodule "references/cherry-studio"]
+	path = references/cherry-studio
+	url = https://github.com/CherryHQ/cherry-studio.git
+[submodule "references/hermes-agent"]
+	path = references/hermes-agent
+	url = https://github.com/NousResearch/hermes-agent.git
+[submodule "references/deepseek-harness"]
+	path = references/deepseek-harness
+	url = https://github.com/deepseek-ai/deepseek-harness.git

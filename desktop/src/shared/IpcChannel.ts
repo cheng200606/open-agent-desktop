@@ -1,0 +1,92 @@
+/**
+ * Central registry of legacy Electron IPC channel names. Command IPC has largely moved to
+ * IpcApi (`ipcApi.request`); what remains here is the data/IpcApi transport infrastructure
+ * plus channels not yet migrated (v1-only backup, the file module, `fs` reads) and the few
+ * that stay outside IpcApi by design (renderer logging, the Python reverse RPC, tab drag).
+ */
+export enum IpcChannel {
+  App_LogToMain = 'app:log-to-main',
+
+  // Python: main→renderer(pyodide)→main reverse RPC
+  Python_ExecutionRequest = 'python:execution-request',
+  Python_ExecutionResponse = 'python:execution-response',
+
+  // Tab
+  Tab_MoveWindow = 'tab:move-window',
+
+  //file
+  File_Open = 'file:open',
+  File_Save = 'file:save',
+  File_Select = 'file:select',
+  File_DeleteExternalFile = 'file:deleteExternalFile',
+  File_DeleteExternalDir = 'file:deleteExternalDir',
+  File_Move = 'file:move',
+  File_MoveDir = 'file:moveDir',
+  File_Rename = 'file:rename',
+  File_RenameDir = 'file:renameDir',
+  File_CreateTempFile = 'file:createTempFile',
+  File_Mkdir = 'file:mkdir',
+  File_Write = 'file:write',
+  File_SaveImage = 'file:saveImage',
+  File_ListDirectory = 'file:listDirectory',
+  File_ListDirectoryEntries = 'file:listDirectoryEntries',
+  File_CheckFileName = 'file:checkFileName',
+  File_BatchUploadMarkdown = 'file:batchUploadMarkdown',
+
+  // backup
+  Backup_Backup = 'backup:backup',
+  Backup_Restore = 'backup:restore',
+  Backup_BackupToWebdav = 'backup:backupToWebdav',
+  Backup_RestoreFromWebdav = 'backup:restoreFromWebdav',
+  Backup_ListWebdavFiles = 'backup:listWebdavFiles',
+  Backup_CheckConnection = 'backup:checkConnection',
+  Backup_CreateDirectory = 'backup:createDirectory',
+  Backup_DeleteWebdavFile = 'backup:deleteWebdavFile',
+  Backup_BackupToLocalDir = 'backup:backupToLocalDir',
+  Backup_RestoreFromLocalBackup = 'backup:restoreFromLocalBackup',
+  Backup_ListLocalBackupFiles = 'backup:listLocalBackupFiles',
+  Backup_DeleteLocalBackupFile = 'backup:deleteLocalBackupFile',
+  Backup_BackupToS3 = 'backup:backupToS3',
+  Backup_RestoreFromS3 = 'backup:restoreFromS3',
+  Backup_ListS3Files = 'backup:listS3Files',
+  Backup_DeleteS3File = 'backup:deleteS3File',
+
+  // events
+  BackupProgress = 'backup-progress',
+  RestoreProgress = 'restore-progress',
+
+  // Data: Preference
+  Preference_Get = 'preference:get',
+  Preference_Set = 'preference:set',
+  Preference_GetMultipleRaw = 'preference:get-multiple-raw',
+  Preference_SetMultiple = 'preference:set-multiple',
+  Preference_GetAll = 'preference:get-all',
+  Preference_Subscribe = 'preference:subscribe',
+  Preference_Changed = 'preference:changed',
+
+  // Data: Cache
+  Cache_Sync = 'cache:sync',
+  Cache_SyncBatch = 'cache:sync-batch',
+  Cache_GetAllShared = 'cache:get-all-shared',
+
+  // Data: API Channels
+  DataApi_Request = 'data-api:request',
+  // Single fixed channel for DataApi data change notifications (main → all windows).
+  DataApi_DataChanged = 'data-api:data-changed',
+
+  // IpcApi: RPC-over-IPC command channel (renderer→main request, main→renderer event)
+  IpcApi_Request = 'ipc-api:request',
+  IpcApi_Event = 'ipc-api:event'
+
+  // ──────────────────────────────────────────────────────────────
+  // TODO(v2): the following IPC channels are still referenced via
+  // bare string literals throughout the codebase and not declared
+  // as enum members. They should be collected here in a future
+  // cleanup pass so broadcastToType/invoke call sites get editor
+  // auto-complete and cross-reference support:
+  //
+  //   - 'protocol-data'             (ProtocolService + preload)
+  //   - 'file-preprocess-finished'  (PreprocessingService + KnowledgeService)
+  //   - 'file-preprocess-progress'  (BasePreprocessProvider)
+  // ──────────────────────────────────────────────────────────────
+}

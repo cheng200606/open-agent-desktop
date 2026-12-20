@@ -1,0 +1,9 @@
+.m0/
+.m1/
+**/node_modules/
+**/.git/
+**/__pycache__/
+**/*.log
+**/.env
+**/.env.*
+m1/results.json

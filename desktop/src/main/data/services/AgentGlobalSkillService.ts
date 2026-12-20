@@ -1,0 +1,426 @@
+import { and, asc, eq, inArray, isNotNull, isNull, or, type SQL, sql } from 'drizzle-orm'
+
+import { application } from '@application'
+import { notifyDataApiDataChange } from '@data/dataApiDataChange'
+import { agentTable } from '@data/db/schemas/agent'
+import {
+  type AgentGlobalSkillRow,
+  agentGlobalSkillTable,
+  type InsertAgentGlobalSkillRow
+} from '@data/db/schemas/agentGlobalSkill'
+import { agentSessionTable } from '@data/db/schemas/agentSession'
+import { agentSkillTable } from '@data/db/schemas/agentSkill'
+import { agentWorkspaceTable } from '@data/db/schemas/agentWorkspace'
+import { type PluginComponentRow, pluginComponentTable } from '@data/db/schemas/pluginComponent'
+import { type PluginInstallationRow, pluginInstallationTable } from '@data/db/schemas/pluginInstallation'
+import type { DbOrTx } from '@data/db/types'
+import { agentService } from '@data/services/AgentService'
+import { registerDataService } from '@data/services/dataServiceRegistry'
+import { pluginComponentService } from '@data/services/PluginComponentService'
+import { timestampToISO } from '@data/services/utils/rowMappers'
+import { DataApiErrorFactory } from '@shared/data/api/errors'
+import type { AgentSkillUpdateDto } from '@shared/data/api/schemas/agents'
+import {
+  type InstalledSkill,
+  type ListSkillsQuery,
+  SKILL_LIST_MEMBERSHIP_DIMENSIONS
+} from '@shared/data/api/schemas/skills'
+
+/**
+ * DataApi service for the `agent_global_skill` and `agent_skill` join tables.
+ *
+ * Pure DB CRUD — no filesystem, HTTP, or symlink work. The workflow service
+ * `services/skills/SkillService` builds on top of this for install /
+ * uninstall / toggle, owning all FS-side effects.
+ */
+export class AgentGlobalSkillService {
+  private get db() {
+    return application.get('DbService').getDb()
+  }
+
+  private selectWithComponent(dbOrTx: DbOrTx) {
+    return dbOrTx
+      .select({
+        skill: agentGlobalSkillTable,
+        component: pluginComponentTable,
+        installation: pluginInstallationTable
+      })
+      .from(agentGlobalSkillTable)
+      .leftJoin(
+        pluginComponentTable,
+        and(eq(pluginComponentTable.kind, 'skill'), eq(pluginComponentTable.targetId, agentGlobalSkillTable.id))
+      )
+      .leftJoin(
+        pluginInstallationTable,
+        eq(
+          pluginInstallationTable.id,
+          sql`coalesce(${pluginComponentTable.pluginId}, ${agentGlobalSkillTable.sourcePluginId})`
+        )
+      )
+  }
+
+  getById(id: string): InstalledSkill | null {
+    return this.getByIdTx(this.db, id)
+  }
+
+  getByIdTx(tx: DbOrTx, id: string): InstalledSkill | null {
+    const rows = this.selectWithComponent(tx).where(eq(agentGlobalSkillTable.id, id)).limit(1).all()
+    if (!rows[0]) return null
+    return this.rowToInstalledSkill(rows[0].skill, rows[0].component, rows[0].installation)
+  }
+
+  getByFolderName(folderName: string): InstalledSkill | null {
+    const rows = this.selectWithComponent(this.db)
+      .where(eq(agentGlobalSkillTable.folderName, folderName))
+      .limit(1)
+      .all()
+    if (!rows[0]) return null
+    return this.rowToInstalledSkill(rows[0].skill, rows[0].component, rows[0].installation)
+  }
+
+  /**
+   * List skills with optional search + per-agent `isEnabled` projection.
+   *
+   * Without an agent, every installed skill is returned for the global
+   * settings catalog and `isEnabled` is false. With `query.agentId`, globally
+   * disabled skills are excluded from the Agent capability catalog; remaining
+   * rows project the `agent_skill` preference (with builtins enabled by default).
+   */
+  list(query: ListSkillsQuery = {}): InstalledSkill[] {
+    const conditions: SQL[] = []
+
+    if (query.agentId) {
+      const agent = agentService.getAgent(query.agentId)
+      if (!agent) throw DataApiErrorFactory.notFound('Agent', query.agentId)
+      conditions.push(eq(agentGlobalSkillTable.isEnabled, true))
+      const pluginEnabledClause = or(
+        isNull(pluginInstallationTable.id),
+        eq(pluginInstallationTable.installState, 'installed-enabled')
+      )
+      if (pluginEnabledClause) conditions.push(pluginEnabledClause)
+    }
+
+    if (query.search) {
+      const pattern = `%${query.search.replace(/[\\%_]/g, '\\$&')}%`
+      const nameMatch = sql`${agentGlobalSkillTable.name} LIKE ${pattern} ESCAPE '\\'`
+      const descMatch = sql`${agentGlobalSkillTable.description} LIKE ${pattern} ESCAPE '\\'`
+      const searchClause = or(nameMatch, descMatch)
+      if (searchClause) conditions.push(searchClause)
+    }
+
+    const baseQuery = this.selectWithComponent(this.db)
+    const rows =
+      conditions.length > 0
+        ? baseQuery
+            .where(and(...conditions))
+            .orderBy(asc(agentGlobalSkillTable.createdAt))
+            .all()
+        : baseQuery.orderBy(asc(agentGlobalSkillTable.createdAt)).all()
+    const skills = rows.map((row) => this.rowToInstalledSkill(row.skill, row.component, row.installation))
+    if (!query.agentId) return skills
+
+    const enabledMap = this.loadEnabledMap(query.agentId)
+    const isLocalAgent = agentService.getAgent(query.agentId)?.type === 'local'
+    return skills.map((s) => ({
+      ...s,
+      isEnabled: enabledMap.get(s.id) ?? (isLocalAgent || s.source === 'builtin')
+    }))
+  }
+
+  /** Every row from `agent_global_skill`, ordered by createdAt. Used to seed new agents with builtins. */
+  listAll(): InstalledSkill[] {
+    const rows = this.selectWithComponent(this.db).orderBy(asc(agentGlobalSkillTable.createdAt)).all()
+    return rows.map((row) => this.rowToInstalledSkill(row.skill, row.component, row.installation))
+  }
+
+  listBySourcePluginId(sourcePluginId: string): InstalledSkill[] {
+    const targetIds = pluginComponentService.listByPluginAndKind(sourcePluginId, 'skill').map((c) => c.targetId)
+    const predicate =
+      targetIds.length > 0
+        ? or(inArray(agentGlobalSkillTable.id, targetIds), eq(agentGlobalSkillTable.sourcePluginId, sourcePluginId))
+        : eq(agentGlobalSkillTable.sourcePluginId, sourcePluginId)
+    const rows = this.selectWithComponent(this.db).where(predicate).orderBy(asc(agentGlobalSkillTable.createdAt)).all()
+    return rows.map((row) => this.rowToInstalledSkill(row.skill, row.component, row.installation))
+  }
+
+  listPluginSkillRefs(): Array<{ id: string; folderName: string; sourcePluginId: string }> {
+    const rows = this.db
+      .select({
+        id: agentGlobalSkillTable.id,
+        folderName: agentGlobalSkillTable.folderName,
+        sourcePluginId: agentGlobalSkillTable.sourcePluginId
+      })
+      .from(agentGlobalSkillTable)
+      .where(isNotNull(agentGlobalSkillTable.sourcePluginId))
+      .orderBy(asc(agentGlobalSkillTable.createdAt))
+      .all()
+    return rows.filter((row): row is { id: string; folderName: string; sourcePluginId: string } =>
+      Boolean(row.sourcePluginId)
+    )
+  }
+
+  insert(values: InsertAgentGlobalSkillRow): AgentGlobalSkillRow {
+    return this.insertTx(application.get('DbService').getDb(), values)
+  }
+
+  insertTx(tx: DbOrTx, values: InsertAgentGlobalSkillRow): AgentGlobalSkillRow {
+    const [inserted] = tx
+      .insert(agentGlobalSkillTable)
+      .values({ isEnabled: true, ...values })
+      .returning()
+      .all()
+    if (!inserted) throw new Error(`Failed to insert agent_global_skill row: ${values.folderName}`)
+    return inserted
+  }
+
+  update(id: string, patch: Partial<Omit<InsertAgentGlobalSkillRow, 'id' | 'createdAt' | 'updatedAt'>>): void {
+    this.updateTx(application.get('DbService').getDb(), id, patch)
+  }
+
+  updateGlobalEnabled(id: string, isGlobalEnabled: boolean): InstalledSkill | null {
+    const [updated] = this.db
+      .update(agentGlobalSkillTable)
+      .set({ isEnabled: isGlobalEnabled })
+      .where(eq(agentGlobalSkillTable.id, id))
+      .returning()
+      .all()
+    if (!updated) return null
+
+    this.notifyGlobalEnabledChange(id)
+    return this.getById(id)
+  }
+
+  notifyGlobalEnabledChange(skillId: string): void {
+    this.notifyGlobalEnabledChanges([skillId])
+  }
+
+  notifyGlobalEnabledChanges(skillIds: readonly string[]): void {
+    if (skillIds.length === 0) return
+    const ids = [...skillIds]
+    notifyDataApiDataChange([
+      { endpoint: '/skills', kind: 'projection', entityIds: ids },
+      {
+        endpoint: '/skills',
+        kind: 'membership',
+        dimension: SKILL_LIST_MEMBERSHIP_DIMENSIONS.AGENT_ID,
+        entityIds: ids
+      },
+      { endpoint: '/skills/:skillId', entityIds: ids }
+    ])
+  }
+
+  updateMirrorEnabled(id: string, mirrorEnabled: boolean): InstalledSkill | null {
+    const [updated] = this.db
+      .update(agentGlobalSkillTable)
+      .set({ mirrorEnabled })
+      .where(eq(agentGlobalSkillTable.id, id))
+      .returning()
+      .all()
+    if (!updated) return null
+
+    notifyDataApiDataChange([
+      { endpoint: '/skills', kind: 'projection', entityIds: [id] },
+      { endpoint: '/skills/:skillId', entityIds: [id] }
+    ])
+    return this.getById(id)
+  }
+
+  updateTx(
+    tx: DbOrTx,
+    id: string,
+    patch: Partial<Omit<InsertAgentGlobalSkillRow, 'id' | 'createdAt' | 'updatedAt'>>
+  ): void {
+    tx.update(agentGlobalSkillTable).set(patch).where(eq(agentGlobalSkillTable.id, id)).run()
+  }
+
+  /** Hard delete a global-skill row. FK cascades remove the agent_skill join rows. */
+  deleteById(id: string): void {
+    application.get('DbService').withWriteTx((tx) => {
+      this.deleteByIdTx(tx, id)
+    })
+  }
+
+  deleteByIdTx(tx: DbOrTx, id: string): void {
+    pluginComponentService.deleteByTargetTx(tx, 'skill', id)
+    tx.delete(agentGlobalSkillTable).where(eq(agentGlobalSkillTable.id, id)).run()
+  }
+
+  listJoinByAgent(agentId: string): Array<{ skillId: string; isEnabled: boolean }> {
+    const rows = this.db
+      .select({ skillId: agentSkillTable.skillId, isEnabled: agentSkillTable.isEnabled })
+      .from(agentSkillTable)
+      .where(eq(agentSkillTable.agentId, agentId))
+      .all()
+    return rows
+  }
+
+  listJoinBySkill(skillId: string): Array<{ agentId: string; isEnabled: boolean }> {
+    const rows = this.db
+      .select({ agentId: agentSkillTable.agentId, isEnabled: agentSkillTable.isEnabled })
+      .from(agentSkillTable)
+      .where(eq(agentSkillTable.skillId, skillId))
+      .all()
+    return rows
+  }
+
+  upsertJoin(agentId: string, skillId: string, isEnabled: boolean): void {
+    this.upsertJoinTx(application.get('DbService').getDb(), agentId, skillId, isEnabled)
+  }
+
+  upsertJoinTx(tx: DbOrTx, agentId: string, skillId: string, isEnabled: boolean): void {
+    tx.insert(agentSkillTable)
+      .values({ agentId, skillId, isEnabled })
+      .onConflictDoUpdate({
+        target: [agentSkillTable.agentId, agentSkillTable.skillId],
+        set: { isEnabled }
+      })
+      .run()
+  }
+
+  /** Publish the agent-scoped Skill projection only after its caller-owned transaction commits. */
+  notifyAgentSkillChange(skillId: string): void {
+    notifyDataApiDataChange([
+      {
+        endpoint: '/skills',
+        kind: 'membership',
+        dimension: SKILL_LIST_MEMBERSHIP_DIMENSIONS.AGENT_ID,
+        entityIds: [skillId]
+      }
+    ])
+  }
+
+  notifySkillProjectionChange(skillId: string): void {
+    notifyDataApiDataChange([
+      { endpoint: '/skills', kind: 'projection', entityIds: [skillId] },
+      { endpoint: '/skills/:skillId', entityIds: [skillId] }
+    ])
+  }
+
+  notifySkillMembershipChange(skillId: string): void {
+    notifyDataApiDataChange([
+      { endpoint: '/skills', kind: 'membership', entityIds: [skillId] },
+      {
+        endpoint: '/skills',
+        kind: 'membership',
+        dimension: SKILL_LIST_MEMBERSHIP_DIMENSIONS.AGENT_ID,
+        entityIds: [skillId]
+      },
+      { endpoint: '/skills/:skillId', entityIds: [skillId] }
+    ])
+  }
+
+  /**
+   * Assert every id in `skillIds` still exists in `agent_global_skill` within the
+   * caller's write tx. Callers pre-validate the same ids outside the tx to surface
+   * a precise `Skill` not-found error; this in-tx recheck closes the
+   * delete-after-prevalidation race. `operation` labels the resulting error (e.g.
+   * 'create agent', 'update agent'). Dedupes internally so the count comparison
+   * holds even if the caller passes duplicates.
+   */
+  assertSkillsExistTx(tx: DbOrTx, skillIds: readonly string[], operation: string): void {
+    const uniqueSkillIds = Array.from(new Set(skillIds))
+    if (uniqueSkillIds.length === 0) return
+
+    const rows = tx
+      .select({ id: agentGlobalSkillTable.id })
+      .from(agentGlobalSkillTable)
+      .where(inArray(agentGlobalSkillTable.id, uniqueSkillIds))
+      .all()
+    if (rows.length !== uniqueSkillIds.length) {
+      throw DataApiErrorFactory.invalidOperation(operation, 'a selected skill no longer exists')
+    }
+  }
+
+  applyJoinUpdatesByAgentTx(tx: DbOrTx, agentId: string, skillUpdates: readonly AgentSkillUpdateDto[]): void {
+    const bySkillId = new Map<string, AgentSkillUpdateDto>()
+    for (const update of skillUpdates) bySkillId.set(update.skillId, update)
+
+    const uniqueUpdates = Array.from(bySkillId.values())
+    this.assertSkillsExistTx(
+      tx,
+      uniqueUpdates.map((update) => update.skillId),
+      'update agent'
+    )
+
+    for (const update of uniqueUpdates) {
+      this.upsertJoinTx(tx, agentId, update.skillId, update.isEnabled)
+    }
+  }
+
+  /** Upsert the join row for every agent in `agent`. Returns the affected agent ids. */
+  upsertJoinForAllAgents(skillId: string, isEnabled: boolean): string[] {
+    return application.get('DbService').withWriteTx((tx) => this.upsertJoinForAllAgentsTx(tx, skillId, isEnabled))
+  }
+
+  upsertJoinForAllAgentsTx(tx: DbOrTx, skillId: string, isEnabled: boolean): string[] {
+    const agents = tx.select({ id: agentTable.id }).from(agentTable).all()
+    for (const agent of agents) {
+      this.upsertJoinTx(tx, agent.id, skillId, isEnabled)
+    }
+    return agents.map((a) => a.id)
+  }
+
+  /**
+   * Distinct workspace paths from `agent_session` LEFT JOIN `workspace` for
+   * the given agent. The result is DB-state-only — callers that need to
+   * confirm the path is reachable on disk must layer their own filesystem
+   * check on top.
+   */
+  listAgentSessionWorkspacePaths(agentId: string): string[] {
+    const rows = this.db
+      .select({ workspacePath: agentWorkspaceTable.path })
+      .from(agentSessionTable)
+      .leftJoin(agentWorkspaceTable, eq(agentSessionTable.workspaceId, agentWorkspaceTable.id))
+      .where(eq(agentSessionTable.agentId, agentId))
+      .all()
+    const seen = new Set<string>()
+    const paths: string[] = []
+    for (const row of rows) {
+      const p = row.workspacePath ?? undefined
+      if (!p || seen.has(p)) continue
+      seen.add(p)
+      paths.push(p)
+    }
+    return paths
+  }
+
+  private loadEnabledMap(agentId: string): Map<string, boolean> {
+    const rows = this.listJoinByAgent(agentId)
+    const map = new Map<string, boolean>()
+    for (const row of rows) map.set(row.skillId, row.isEnabled)
+    return map
+  }
+
+  private rowToInstalledSkill(
+    row: AgentGlobalSkillRow,
+    component: PluginComponentRow | null = null,
+    installation: PluginInstallationRow | null = null
+  ): InstalledSkill {
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      folderName: row.folderName,
+      source: row.source,
+      sourceUrl: row.sourceUrl,
+      sourcePluginId: component?.pluginId ?? row.sourcePluginId,
+      sourcePluginSkillPath: component?.relativePath ?? null,
+      namespace: row.namespace,
+      author: row.author,
+      version: row.version,
+      sourceTags: row.tags,
+      contentHash: row.contentHash,
+      isGlobalEnabled: row.isEnabled && (installation == null || installation.installState === 'installed-enabled'),
+      mirrorEnabled: row.mirrorEnabled,
+      isEnabled: false,
+      createdAt: timestampToISO(row.createdAt),
+      updatedAt: timestampToISO(row.updatedAt)
+    }
+  }
+}
+
+export const agentGlobalSkillService = new AgentGlobalSkillService()
+
+// Self-register so AgentService (which would otherwise form an import cycle via the
+// create-time skill validation/join) can resolve this sibling lazily through the registry.
+registerDataService('AgentGlobalSkillService', agentGlobalSkillService)

@@ -1,0 +1,896 @@
+import { EventEmitter } from 'node:events'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@logger', () => ({
+  loggerService: {
+    withContext: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn(), silly: vi.fn() })
+  }
+}))
+
+const mockNetFetch = vi.fn()
+vi.mock('electron', () => ({
+  app: { getPath: () => '/mock/userData' },
+  net: { fetch: (...args: unknown[]) => mockNetFetch(...args) }
+}))
+
+vi.mock('ws', () => {
+  const Ctor = vi.fn()
+  Object.assign(Ctor, { OPEN: 1, CONNECTING: 0, CLOSED: 3, CLOSING: 2 })
+  return { default: Ctor, WebSocket: Ctor }
+})
+
+import WebSocket from 'ws'
+
+import { createQqAdapter } from '../qq/QqAdapter'
+
+function mockBinaryResponse(buf: Buffer, contentType = 'image/png'): Response {
+  return new Response(new Uint8Array(buf), { status: 200, headers: { 'content-type': contentType } })
+}
+
+function mockOkJson(): Response {
+  return {
+    ok: true,
+    status: 200,
+    text: () => Promise.resolve('{}'),
+    json: () => Promise.resolve({})
+  } as unknown as Response
+}
+
+// PNG signature followed by an empty IDAT chunk: the smallest layout file-type sniffs as image/png.
+const PNG_BYTES = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 0
+])
+
+function groupMessage(id: string, groupOpenid = 'g1', content = 'hi'): any {
+  return {
+    id,
+    author: { member_openid: 'm1', id: 'a1', username: 'u' },
+    content,
+    timestamp: '',
+    group_openid: groupOpenid
+  }
+}
+
+function createAdapter(): any {
+  return createQqAdapter({
+    channelId: 'ch-qq-1',
+    channelType: 'qq',
+    agentId: 'agent-1',
+    channelConfig: { app_id: 'app', client_secret: 'sec', allowed_chat_ids: [] }
+  })
+}
+
+class FakeWebSocket extends EventEmitter {
+  readyState: number = WebSocket.OPEN
+  send = vi.fn()
+  close = vi.fn(() => {
+    this.readyState = WebSocket.CLOSING
+  })
+}
+
+function mockGatewayStartupFetch() {
+  mockNetFetch.mockImplementation(async (url: string) => {
+    if (url.includes('getAppAccessToken')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ access_token: 'tok', expires_in: 7200 })
+      }
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ url: 'wss://gateway.qq.test' })
+    }
+  })
+}
+
+describe('QqAdapter connection lifecycle', () => {
+  beforeEach(() => {
+    mockNetFetch.mockReset()
+    vi.mocked(WebSocket).mockReset()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('aborts a stalled startup request when disconnected', async () => {
+    let startupSignal: AbortSignal | undefined
+    let rejectStartup!: (error: Error) => void
+    mockNetFetch.mockImplementation((_url: string, init?: RequestInit) => {
+      startupSignal = init?.signal ?? undefined
+      return new Promise((_resolve, reject) => {
+        rejectStartup = reject
+        startupSignal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+      })
+    })
+    const adapter = createAdapter()
+
+    const connecting = adapter.connect()
+    await vi.waitFor(() => expect(mockNetFetch).toHaveBeenCalled())
+
+    const observedSignal = startupSignal
+    await adapter.disconnect()
+    if (!observedSignal) rejectStartup(new Error('test cleanup'))
+    await expect(connecting).resolves.toBeUndefined()
+    expect(observedSignal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('ignores late close events from a retired socket after OP_RECONNECT', async () => {
+    vi.useFakeTimers()
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    await adapter.connect()
+    expect(sockets).toHaveLength(1)
+    const ws1 = sockets[0]
+
+    ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+    ws1.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+      )
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapter.connected).toBe(true)
+
+    ws1.emit('message', Buffer.from(JSON.stringify({ op: 7 })))
+    await vi.advanceTimersByTimeAsync(1_000)
+
+    expect(sockets).toHaveLength(2)
+    const ws2 = sockets[1]
+    ws2.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+    ws2.emit('message', Buffer.from(JSON.stringify({ op: 0, s: 2, t: 'RESUMED', d: {} })))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapter.connected).toBe(true)
+
+    // Delayed TCP close from the retired first socket must not tear down ws2.
+    ws1.readyState = WebSocket.CLOSED
+    ws1.emit('close', 1000, Buffer.from('normal closure'))
+    expect(adapter.connected).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(sockets).toHaveLength(2)
+    expect(ws2.close).not.toHaveBeenCalled()
+
+    await adapter.disconnect()
+  })
+
+  it('does not leak a duplicate reconnect timer when OP_INVALID_SESSION is followed by socket close', async () => {
+    vi.useFakeTimers()
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    await adapter.connect()
+    const ws1 = sockets[0]
+
+    ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+    ws1.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+      )
+    )
+    await vi.advanceTimersByTimeAsync(0)
+
+    ws1.emit('message', Buffer.from(JSON.stringify({ op: 9 })))
+    ws1.readyState = WebSocket.CLOSED
+    ws1.emit('close', 4009, Buffer.from('invalid session'))
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(sockets).toHaveLength(2)
+    const ws2 = sockets[1]
+    ws2.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+    ws2.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-2', user: { id: '1', username: 'bot' } } })
+      )
+    )
+    await vi.advanceTimersByTimeAsync(0)
+    expect(adapter.connected).toBe(true)
+
+    // No leaked second reconnect timer should fire and replace ws2.
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(sockets).toHaveLength(2)
+    expect(ws2.close).not.toHaveBeenCalled()
+
+    await adapter.disconnect()
+  })
+
+  it('replaces any existing heartbeat interval on repeated OP_HELLO frames', async () => {
+    vi.useFakeTimers()
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    await adapter.connect()
+    const ws = sockets[0]
+
+    ws.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 1_000 } })))
+    ws.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 1_000 } })))
+    await vi.advanceTimersByTimeAsync(0)
+    ws.send.mockClear()
+
+    await vi.advanceTimersByTimeAsync(1_000)
+    const heartbeats = ws.send.mock.calls.map(([raw]) => JSON.parse(String(raw))).filter((payload) => payload.op === 1)
+    expect(heartbeats).toHaveLength(1)
+
+    await adapter.disconnect()
+  })
+
+  it('aborts an in-flight reconnect fetch on disconnect() and abortConnect()', async () => {
+    vi.useFakeTimers()
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter1 = createAdapter()
+    try {
+      await adapter1.connect()
+      const ws1 = sockets[0]
+      ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws1.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      let tokenSignal: AbortSignal | undefined
+      let gatewaySignal: AbortSignal | undefined
+      mockNetFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('getAppAccessToken')) {
+          tokenSignal = init?.signal ?? undefined
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ access_token: 'tok-re', expires_in: 7200 })
+          }
+        }
+        gatewaySignal = init?.signal ?? undefined
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+            { once: true }
+          )
+        })
+      })
+
+      ws1.readyState = WebSocket.CLOSED
+      ws1.emit('close', 1006, Buffer.from('drop'))
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(tokenSignal).toBeInstanceOf(AbortSignal)
+      expect(gatewaySignal).toBeInstanceOf(AbortSignal)
+      expect(gatewaySignal!.aborted).toBe(false)
+
+      const logSpy = vi.fn()
+      adapter1.on('log', logSpy)
+      await adapter1.disconnect()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(gatewaySignal!.aborted).toBe(true)
+      expect(logSpy).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+      expect(vi.getTimerCount()).toBe(0)
+      expect(sockets).toHaveLength(1)
+    } finally {
+      await adapter1.disconnect()
+    }
+
+    mockGatewayStartupFetch()
+    const adapter2 = createAdapter()
+    try {
+      await adapter2.connect()
+      const ws2 = sockets[1]
+      ws2.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws2.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-2', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      let capturedSignal: AbortSignal | undefined
+      mockNetFetch.mockImplementation((url: string, init?: RequestInit) => {
+        if (url.includes('getAppAccessToken')) {
+          capturedSignal = init?.signal ?? undefined
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener(
+              'abort',
+              () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+              { once: true }
+            )
+          })
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ url: 'wss://gateway.qq.test' })
+        })
+      })
+
+      ws2.readyState = WebSocket.CLOSED
+      ws2.emit('close', 1006, Buffer.from('drop'))
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(capturedSignal).toBeInstanceOf(AbortSignal)
+      expect(capturedSignal!.aborted).toBe(false)
+
+      const logSpy = vi.fn()
+      adapter2.on('log', logSpy)
+      adapter2.abortConnect()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(capturedSignal!.aborted).toBe(true)
+      expect(logSpy).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+      expect(vi.getTimerCount()).toBe(0)
+      expect(sockets).toHaveLength(2)
+    } finally {
+      await adapter2.disconnect()
+    }
+  })
+
+  it('allows a fresh connect() after disconnect() while an earlier reconnect fetch is still unsettled and keeps a newer reconnect abortable', async () => {
+    vi.useFakeTimers()
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    try {
+      await adapter.connect()
+      const ws1 = sockets[0]
+      ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws1.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      let staleSignal: AbortSignal | undefined
+      let resolveStaleGateway!: (value: Response) => void
+      mockNetFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('getAppAccessToken')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ access_token: 'tok-stale', expires_in: 7200 })
+          }
+        }
+        staleSignal = init?.signal ?? undefined
+        return new Promise<Response>((resolve) => {
+          resolveStaleGateway = resolve
+        })
+      })
+
+      ws1.readyState = WebSocket.CLOSED
+      ws1.emit('close', 1006, Buffer.from('drop'))
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(staleSignal).toBeInstanceOf(AbortSignal)
+      expect(staleSignal!.aborted).toBe(false)
+
+      await adapter.disconnect()
+      expect(staleSignal!.aborted).toBe(true)
+
+      mockGatewayStartupFetch()
+      await adapter.connect()
+      expect(sockets).toHaveLength(2)
+      const ws2 = sockets[1]
+      ws2.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws2.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-2', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      let signal2: AbortSignal | undefined
+      mockNetFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+        if (url.includes('getAppAccessToken')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ access_token: 'tok-2', expires_in: 7200 })
+          }
+        }
+        signal2 = init?.signal ?? undefined
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+            { once: true }
+          )
+        })
+      })
+
+      ws2.readyState = WebSocket.CLOSED
+      ws2.emit('close', 1006, Buffer.from('drop-2'))
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      expect(signal2).toBeInstanceOf(AbortSignal)
+      expect(signal2!.aborted).toBe(false)
+
+      const logSpy = vi.fn()
+      adapter.on('log', logSpy)
+      resolveStaleGateway({
+        ok: true,
+        status: 200,
+        json: async () => ({ url: 'wss://stale.qq.test' })
+      } as unknown as Response)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(sockets).toHaveLength(2)
+
+      await adapter.disconnect()
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(signal2!.aborted).toBe(true)
+      expect(logSpy).not.toHaveBeenCalledWith(expect.objectContaining({ level: 'error' }))
+      expect(vi.getTimerCount()).toBe(0)
+      expect(sockets).toHaveLength(2)
+    } finally {
+      await adapter.disconnect()
+    }
+  })
+
+  it('backs off and reaches maxReconnectAttempts after a prior READY without resetting on stale connectedAt, then resets on fresh connect()', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    const statusEvents: Array<{ connected: boolean; error?: string }> = []
+    adapter.on('statusChange', (event: { connected: boolean; error?: string }) =>
+      statusEvents.push({ connected: event.connected, error: event.error })
+    )
+
+    try {
+      await adapter.connect()
+      const ws1 = sockets[0]
+      ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws1.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      await vi.advanceTimersByTimeAsync(35_000)
+
+      let failCount = 0
+      mockNetFetch.mockImplementation(() => {
+        failCount++
+        return Promise.reject(new Error('gateway unavailable'))
+      })
+
+      ws1.readyState = WebSocket.CLOSED
+      ws1.emit('close', 1006, Buffer.from('drop'))
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(failCount).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(failCount).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(failCount).toBe(2)
+
+      for (let i = 0; i < 100; i++) {
+        await vi.advanceTimersByTimeAsync(60_000)
+      }
+
+      expect(statusEvents).toContainEqual({ connected: false, error: 'Max reconnect attempts reached' })
+      expect(vi.getTimerCount()).toBe(0)
+
+      await adapter.disconnect()
+
+      mockGatewayStartupFetch()
+      await adapter.connect()
+      expect(sockets).toHaveLength(2)
+      const ws2 = sockets[1]
+
+      statusEvents.length = 0
+      ws2.readyState = WebSocket.CLOSED
+      ws2.emit('close', 1006, Buffer.from('drop-before-ready'))
+      expect(statusEvents).not.toContainEqual({ connected: false, error: 'Max reconnect attempts reached' })
+      expect(vi.getTimerCount()).toBe(1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(sockets).toHaveLength(3)
+    } finally {
+      await adapter.disconnect()
+    }
+  })
+
+  it('preserves sessionId across failed HTTP reconnect fetches after a single rapid disconnect', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    mockGatewayStartupFetch()
+    const sockets: FakeWebSocket[] = []
+    vi.mocked(WebSocket).mockImplementation(function WebSocketMock() {
+      const ws = new FakeWebSocket()
+      sockets.push(ws)
+      return ws as unknown as WebSocket
+    })
+
+    const adapter = createAdapter()
+    try {
+      await adapter.connect()
+      const ws1 = sockets[0]
+      ws1.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      ws1.emit(
+        'message',
+        Buffer.from(
+          JSON.stringify({ op: 0, s: 1, t: 'READY', d: { session_id: 'sess-1', user: { id: '1', username: 'bot' } } })
+        )
+      )
+      await vi.advanceTimersByTimeAsync(0)
+
+      await vi.advanceTimersByTimeAsync(5_000)
+      mockNetFetch.mockImplementation(() => Promise.reject(new Error('network error')))
+
+      ws1.readyState = WebSocket.CLOSED
+      ws1.emit('close', 1006, Buffer.from('drop'))
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      mockGatewayStartupFetch()
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      expect(sockets).toHaveLength(2)
+      const ws2 = sockets[1]
+      ws2.emit('message', Buffer.from(JSON.stringify({ op: 10, d: { heartbeat_interval: 30_000 } })))
+      await vi.advanceTimersByTimeAsync(0)
+
+      const firstSent = JSON.parse(String(ws2.send.mock.calls[0][0]))
+      expect(firstSent).toEqual({
+        op: 6,
+        d: { token: 'QQBot tok', session_id: 'sess-1', seq: 1 }
+      })
+    } finally {
+      await adapter.disconnect()
+    }
+  })
+})
+
+describe('QqAdapter.downloadAttachments', () => {
+  beforeEach(() => mockNetFetch.mockReset())
+  afterEach(() => vi.restoreAllMocks())
+
+  it('rejects an SSRF target before any (token-bearing) fetch (C8)', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+
+    const result = await adapter.downloadAttachments([
+      { url: 'http://169.254.169.254/latest/meta-data/', content_type: 'image/png', filename: 'meta' }
+    ])
+
+    expect(result).toEqual({})
+    expect(mockNetFetch).not.toHaveBeenCalled()
+  })
+
+  it('downloads a public attachment URL', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    mockNetFetch.mockResolvedValue(mockBinaryResponse(PNG_BYTES, 'image/png'))
+
+    const result = await adapter.downloadAttachments([
+      { url: 'https://gchat.qpic.cn/a.png', content_type: 'image/png', filename: 'a.png' }
+    ])
+
+    expect(result.images).toHaveLength(1)
+    expect(mockNetFetch).toHaveBeenCalled()
+  })
+
+  it('routes a ZIP declared as image/png to files under its sniffed type', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const zipBytes = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(64)])
+    mockNetFetch.mockResolvedValue(mockBinaryResponse(zipBytes, 'image/png'))
+
+    const result = await adapter.downloadAttachments([
+      { url: 'https://gchat.qpic.cn/a.png', content_type: 'image/png', filename: 'a.png' }
+    ])
+
+    expect(result.images).toBeUndefined()
+    expect(result.files).toEqual([expect.objectContaining({ filename: 'a.png', media_type: 'application/zip' })])
+  })
+
+  it('routes PNG bytes declared as application/octet-stream to images', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    mockNetFetch.mockResolvedValue(mockBinaryResponse(PNG_BYTES, 'application/octet-stream'))
+
+    const result = await adapter.downloadAttachments([
+      { url: 'https://gchat.qpic.cn/a.bin', content_type: 'application/octet-stream', filename: 'a.bin' }
+    ])
+
+    expect(result.files).toBeUndefined()
+    expect(result.images).toEqual([expect.objectContaining({ media_type: 'image/png' })])
+  })
+})
+
+describe('QqAdapter passive reply', () => {
+  beforeEach(() => mockNetFetch.mockReset())
+  afterEach(() => vi.restoreAllMocks())
+
+  function capturePostBodies(): any[] {
+    const bodies: any[] = []
+    mockNetFetch.mockImplementation((_url: string, init?: any) => {
+      if (init?.method === 'POST' && typeof init.body === 'string') bodies.push(JSON.parse(init.body))
+      return Promise.resolve(mockOkJson())
+    })
+    return bodies
+  }
+
+  it('replies to a group message passively with the inbound msg_id and msg_seq', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+    await adapter.sendMessage('group:g1', 'reply', { replyToMessageId: 'inbound-1' })
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].msg_id).toBe('inbound-1')
+    expect(bodies[0].msg_seq).toBe(1)
+  })
+
+  it('increments msg_seq across replies so chunks are not deduped', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+    await adapter.sendMessage('group:g1', 'first', { replyToMessageId: 'inbound-1' })
+    await adapter.sendMessage('group:g1', 'second', { replyToMessageId: 'inbound-1' })
+
+    expect(bodies.map((b) => b.msg_seq)).toEqual([1, 2])
+    expect(bodies.every((b) => b.msg_id === 'inbound-1')).toBe(true)
+  })
+
+  it('replies against the answered msg_id, not the latest inbound for the chat', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    // Two inbound messages arrive; the reply to the first must not bind to the second.
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+    await adapter.handleGroupMessage(groupMessage('inbound-2'))
+    await adapter.sendMessage('group:g1', 'answer to first', { replyToMessageId: 'inbound-1' })
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].msg_id).toBe('inbound-1')
+    expect(bodies[0].msg_seq).toBe(1)
+    // inbound-2's slot is untouched.
+    expect(adapter.passiveReplies.get('group:g1:inbound-2').seq).toBe(0)
+  })
+
+  it('emits the inbound messageId on the message event', async () => {
+    const adapter = createAdapter()
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('inbound-1')
+  })
+
+  it('keeps the C2C passive window open for 60 minutes (longer than group)', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    await adapter.handleC2CMessage({
+      id: 'inbound-c2c',
+      author: { user_openid: 'u1', id: 'a1', username: 'u' },
+      content: 'hi',
+      timestamp: ''
+    })
+    // 10 min in: would be expired for a group, still valid for C2C.
+    adapter.passiveReplies.get('c2c:u1:inbound-c2c').receivedAt = Date.now() - 10 * 60 * 1000
+
+    await adapter.sendMessage('c2c:u1', 'reply', { replyToMessageId: 'inbound-c2c' })
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].msg_id).toBe('inbound-c2c')
+    expect(bodies[0].msg_seq).toBe(1)
+  })
+
+  it('drops the passive context once the 5-minute group window lapses', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+    adapter.passiveReplies.get('group:g1:inbound-1').receivedAt = Date.now() - 6 * 60 * 1000
+
+    await adapter.sendMessage('group:g1', 'late reply', { replyToMessageId: 'inbound-1' })
+
+    expect(bodies).toHaveLength(1)
+    expect(bodies[0].msg_id).toBeUndefined()
+    expect(bodies[0].msg_seq).toBeUndefined()
+    expect(adapter.passiveReplies.has('group:g1:inbound-1')).toBe(false)
+  })
+
+  it('stops passive replies after the 5-per-msg_id cap and falls back to active push', async () => {
+    const adapter = createAdapter()
+    vi.spyOn(adapter, 'getAccessToken').mockResolvedValue('tok')
+    const bodies = capturePostBodies()
+
+    await adapter.handleGroupMessage(groupMessage('inbound-1'))
+    // 6 separate passive sends against the same msg_id; QQ allows only 5.
+    for (let i = 0; i < 6; i++) {
+      await adapter.sendMessage('group:g1', `chunk ${i}`, { replyToMessageId: 'inbound-1' })
+    }
+
+    expect(bodies.map((b) => b.msg_seq)).toEqual([1, 2, 3, 4, 5, undefined])
+    expect(bodies[5].msg_id).toBeUndefined()
+    expect(adapter.passiveReplies.has('group:g1:inbound-1')).toBe(false)
+  })
+})
+
+describe('ChannelAdapter.sendFile default', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  it('rejects with the channel type for adapters that inherit the base default (QQ)', async () => {
+    const adapter = createAdapter()
+    const file = { filename: 'a.txt', data: 'eA==', media_type: 'text/plain', size: 1 }
+
+    await expect(adapter.sendFile('100', file)).rejects.toThrow('Channel type "qq" does not support sending files')
+  })
+})
+
+describe('QqAdapter GROUP_MESSAGE_CREATE handling', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  function createAdapterWithConfig(config: Record<string, unknown>): any {
+    return createQqAdapter({
+      channelId: 'ch-qq-1',
+      channelType: 'qq',
+      agentId: 'agent-1',
+      channelConfig: { app_id: 'app', client_secret: 'sec', allowed_chat_ids: [], ...config }
+    } as any)
+  }
+
+  it('mention_only=true (default): discards all GROUP_MESSAGE_CREATE events', async () => {
+    const adapter = createAdapter()
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    await adapter.handleGroupFullMessage(groupMessage('full-1'))
+
+    expect(events).toHaveLength(0)
+  })
+
+  it('mention_only=false: processes GROUP_MESSAGE_CREATE and emits message event', async () => {
+    const adapter = createAdapterWithConfig({ mention_only: false })
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    await adapter.handleGroupFullMessage(groupMessage('full-1', 'g1', 'hey everyone'))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('full-1')
+    expect(events[0].text).toBe('hey everyone')
+  })
+
+  it('mention_only=false: dedup—AT event then FULL event with same msg.id emits once', async () => {
+    const adapter = createAdapterWithConfig({ mention_only: false })
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    // Real routing through handleDispatch: AT arrives first, then the FULL twin.
+    await adapter.handleDispatch('GROUP_AT_MESSAGE_CREATE', groupMessage('dup-1', 'g1', 'hello'))
+    await adapter.handleDispatch('GROUP_MESSAGE_CREATE', groupMessage('dup-1', 'g1', 'hello'))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('dup-1')
+  })
+
+  it('mention_only=false: dedup—FULL event then AT event with same msg.id emits once', async () => {
+    const adapter = createAdapterWithConfig({ mention_only: false })
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    // Real routing through handleDispatch: FULL arrives first, then the AT twin.
+    await adapter.handleDispatch('GROUP_MESSAGE_CREATE', groupMessage('dup-2', 'g1', 'hello'))
+    await adapter.handleDispatch('GROUP_AT_MESSAGE_CREATE', groupMessage('dup-2', 'g1', 'hello'))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('dup-2')
+  })
+
+  it('mention_only=false: still respects allowed_chat_ids filter', async () => {
+    const adapter = createAdapterWithConfig({ mention_only: false, allowed_chat_ids: ['group:g-whitelist'] })
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    await adapter.handleDispatch('GROUP_MESSAGE_CREATE', groupMessage('full-1', 'g-other', 'hi'))
+
+    expect(events).toHaveLength(0)
+  })
+
+  it('routing: mention_only=true (default) — AT processed, FULL dropped, via handleDispatch', async () => {
+    const adapter = createAdapter()
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    await adapter.handleDispatch('GROUP_MESSAGE_CREATE', groupMessage('m-1', 'g1', 'hi'))
+    expect(events).toHaveLength(0)
+
+    await adapter.handleDispatch('GROUP_AT_MESSAGE_CREATE', groupMessage('m-1', 'g1', 'hi @bot'))
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('m-1')
+  })
+
+  it('rollback: FULL fails → AT retries the same message successfully', async () => {
+    const adapter = createAdapterWithConfig({ mention_only: false })
+    const events: any[] = []
+    adapter.on('message', (e: any) => events.push(e))
+
+    // First copy fails (e.g. transient download error) — the dedup mark must be rolled back.
+    vi.spyOn(adapter, 'processMessage').mockRejectedValueOnce(new Error('download failed'))
+    await expect(adapter.handleDispatch('GROUP_MESSAGE_CREATE', groupMessage('rb-1', 'g1', 'hello'))).rejects.toThrow(
+      'download failed'
+    )
+
+    // Twin AT event arrives — the mark was rolled back, so this copy processes.
+    await adapter.handleDispatch('GROUP_AT_MESSAGE_CREATE', groupMessage('rb-1', 'g1', 'hello'))
+
+    expect(events).toHaveLength(1)
+    expect(events[0].messageId).toBe('rb-1')
+  })
+
+  it('parseContent strips alphanumeric mentions of other users', () => {
+    const adapter = createAdapter()
+    expect(adapter.parseContent('hi <@!A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4> how are you')).toBe('hi how are you')
+    expect(adapter.parseContent('@bot hello')).toBe('@bot hello') // non-bracket text untouched
+  })
+})
