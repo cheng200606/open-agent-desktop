@@ -230,6 +230,18 @@ describe('ThinkingBlock', () => {
       expect(getContentContainer()).not.toHaveAttribute('hidden')
     })
 
+    it('toggles on Enter and Space key press', () => {
+      const block = createThinkingBlock()
+      renderThinkingBlock(block)
+      const toggle = getToggleButton()
+
+      fireEvent.keyDown(toggle, { key: 'Enter' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'true')
+
+      fireEvent.keyDown(toggle, { key: ' ' })
+      expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    })
+
     it('should restore the user-selected disclosure state after remounting', () => {
       const block = createThinkingBlock()
       const firstRender = renderThinkingBlock(block)

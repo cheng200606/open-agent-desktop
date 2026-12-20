@@ -9,6 +9,9 @@ import type { Range } from '@renderer/utils/message/projectionRange'
 import ToolPartRenderer from '../tools/frame/ToolPartRenderer'
 import { projectToolCall } from '../tools/model/projectToolCall'
 import type { ToolRenderItem } from '../tools/toolResponse'
+
+import '@renderer/assets/styles/chatgpt-messages.css'
+
 import BlockErrorFallback from './BlockErrorFallback'
 import { ToolPartScopeProvider, useMessagePartsScopeId } from './MessagePartsContext'
 import { ProcessDisclosure } from './MessageProcessGroup'
@@ -85,7 +88,7 @@ export const ExploreToolFold = React.memo(function ExploreToolFold({
       disclosureKey={`explore:${firstItem.view.identity.toolCallId || firstItem.id}`}
       defaultExpanded={current || digest.runningCount > 0}
       header={() => (
-        <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
+        <span className="tool-explore-fold__header flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
           <Icon aria-hidden="true" className="size-3.5 shrink-0" />
           <span className="truncate">{formatExploreFoldTitle(digest, t)}</span>
         </span>

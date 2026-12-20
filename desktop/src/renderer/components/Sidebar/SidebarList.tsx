@@ -176,7 +176,7 @@ function FullList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
                   onMouseDown={preventMiddleClickDefault}
                   onMouseUp={preventMiddleClickDefault}
                   onAuxClick={createAuxClickHandler(entry, guardClick)}
-                  className="shell-navigation-item rounded-full border-[0.5px] [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed"
+                  className="shell-navigation-item min-h-9 rounded-lg border-[0.5px] [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed"
                 />
               </EntryContextMenu>
             </Tooltip>

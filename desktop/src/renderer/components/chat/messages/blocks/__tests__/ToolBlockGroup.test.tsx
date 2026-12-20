@@ -150,6 +150,17 @@ describe('ToolBlockGroupContent', () => {
     expect(screen.getAllByTestId('mock-message-tools')).toHaveLength(5)
   })
 
+  it('keeps a failed call in place after later running calls arrive', () => {
+    const failed = makeItem('fail', { phase: 'error', input: { file_path: 'b.ts' } })
+    const running = makeItem('run', { phase: 'running', input: { file_path: 'c.ts' } })
+    const { rerender } = render(<ToolBlockGroupContent items={[failed]} />)
+    expect(screen.getByTestId('mock-message-tools')).toHaveTextContent('Read')
+
+    rerender(<ToolBlockGroupContent items={[failed, running]} />)
+    expect(screen.getAllByTestId('mock-message-tools')).toHaveLength(2)
+    expect(screen.getAllByTestId('mock-message-tools')[0]).toHaveTextContent('Read')
+  })
+
   it('closes a finished exploration only if it was not explicitly opened', () => {
     const items = ['a', 'b'].map((id) => makeItem(id, { input: { file_path: id } }))
     const view = (current: boolean) => <ToolBlockGroupContent items={items} current={current} />

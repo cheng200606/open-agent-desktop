@@ -52,6 +52,7 @@ import { selectionHandlers } from './selection'
 import { skillHandlers } from './skill'
 import { systemHandlers } from './system'
 import { tabHandlers } from './tab'
+import { taskWorkbenchHandlers } from './taskWorkbench'
 import { terminalHandlers } from './terminal'
 import { toolResultHandlers } from './toolResult'
 import { traceHandlers } from './trace'
@@ -123,6 +124,7 @@ export const ipcHandlers: IpcHandlersFor<IpcRequestSchemas> = {
   ...selectionHandlers,
   ...skillHandlers,
   ...systemHandlers,
+  ...taskWorkbenchHandlers,
   ...terminalHandlers,
   ...tabHandlers,
   ...translateHandlers,

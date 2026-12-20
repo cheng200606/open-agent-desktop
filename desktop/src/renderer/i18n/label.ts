@@ -214,7 +214,8 @@ const sidebarIconKeyMap = {
   code_tools: 'code.title',
   notes: 'notes.title',
   api_gateway: 'code.api_gateway.title',
-  usage: 'settings.usage.title'
+  usage: 'settings.usage.title',
+  task_workbench: 'title.task_workbench'
 } as const
 
 export const getSidebarIconLabelKey = (key: string): string => {

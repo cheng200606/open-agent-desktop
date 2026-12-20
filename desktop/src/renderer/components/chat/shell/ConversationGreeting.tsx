@@ -8,6 +8,12 @@ import { isEmoji } from '@renderer/utils/naming'
 
 import { useProfilePaneToggle } from '../panes/profile'
 
+export interface ConversationGreetingSuggestion {
+  id?: string
+  label: string
+  prompt: string
+}
+
 export interface ConversationGreetingProps {
   /** Assistant / agent avatar — an emoji glyph or an image URL. */
   avatar?: string
@@ -16,6 +22,10 @@ export interface ConversationGreetingProps {
   fallbackEmoji?: string
   profileName?: string
   title: string
+  /** Optional starter prompts rendered as selectable pills. */
+  suggestions?: ConversationGreetingSuggestion[]
+  /** Fired with the selected suggestion's prompt when a pill is activated. */
+  onSuggestionSelect?: (prompt: string) => void
 }
 
 /**
@@ -31,7 +41,9 @@ export function ConversationGreeting({
   avatarIcon,
   fallbackEmoji,
   profileName,
-  title
+  title,
+  suggestions,
+  onSuggestionSelect
 }: ConversationGreetingProps) {
   const { t } = useTranslation()
   const inset = useChatBottomOverlayInset()
@@ -51,6 +63,8 @@ export function ConversationGreeting({
           fallback={<EmojiIcon emoji={fallbackEmoji || '🤖'} size={48} />}
         />
       )))
+
+  const hasSuggestions = Boolean(suggestions && suggestions.length > 0)
 
   return (
     <div
@@ -73,7 +87,21 @@ export function ConversationGreeting({
       ) : (
         avatarContent
       )}
-      <h2 className="m-0 text-lg font-medium text-foreground">{title}</h2>
+      <h2 className="m-0 text-2xl font-semibold tracking-tight text-foreground">{title}</h2>
+      {hasSuggestions && (
+        <div role="group" className="flex flex-wrap items-center justify-center gap-2">
+          {suggestions!.map((suggestion) => (
+            <Button
+              key={suggestion.id ?? suggestion.label}
+              type="button"
+              variant="outline"
+              onClick={() => onSuggestionSelect?.(suggestion.prompt)}
+              className="rounded-2xl border bg-card px-3.5 py-2 text-sm text-foreground transition-[transform,background-color,border-color] duration-150 hover:-translate-y-0.5 hover:bg-accent motion-reduce:translate-y-0">
+              {suggestion.label}
+            </Button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

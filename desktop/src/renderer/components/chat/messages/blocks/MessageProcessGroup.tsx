@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react'
+import { Check, Circle, X } from 'lucide-react'
 import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -7,6 +7,8 @@ import type { ToolRenderItem } from '@renderer/components/chat/messages/tools/to
 import type { MessageListItem } from '@renderer/components/chat/messages/types'
 import { useProjectionPartValue } from '@renderer/hooks/agent/useProjectionPart'
 import type { CherryMessagePart, MessageRuntimeTiming } from '@shared/data/types/message'
+
+import '@renderer/assets/styles/chatgpt-messages.css'
 
 import { DisclosureScopeContext, useMessageDisclosureState } from '../hooks/useMessageDisclosureState'
 import { formatPlaceholderElapsed, usePlaceholderElapsedMs } from './PlaceholderBlock'
@@ -72,6 +74,38 @@ const ProcessContent = React.memo(function ProcessContent({ render }: { render: 
   return <>{render()}</>
 })
 
+type ProcessStatus = 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
+
+function ProcessStatusIcon({ status }: { status: ProcessStatus }) {
+  switch (status) {
+    case 'running':
+      return (
+        <span
+          aria-hidden="true"
+          data-testid="process-status-icon"
+          className="process-status-icon process-status-icon--running"
+        />
+      )
+    case 'waiting':
+      return (
+        <Circle aria-hidden="true" className="process-status-icon process-status-icon--waiting size-3.5 text-warning" />
+      )
+    case 'done':
+      return (
+        <Check aria-hidden="true" className="process-status-icon process-status-icon--done size-3.5 text-success" />
+      )
+    case 'failed':
+      return <X aria-hidden="true" className="process-status-icon process-status-icon--failed size-3.5 text-error" />
+    case 'cancelled':
+      return (
+        <Circle
+          aria-hidden="true"
+          className="process-status-icon process-status-icon--cancelled size-3.5 text-muted-foreground"
+        />
+      )
+  }
+}
+
 function ActiveTime({ createdAt, timing }: { createdAt: string; timing?: MessageRuntimeTiming }) {
   const { t } = useTranslation()
   const start = timing?.startedAt ?? Date.parse(createdAt)
@@ -99,6 +133,17 @@ function ProcessHeader({ digest, expanded, props }: { digest: ToolGroupDigest; e
     !props.waitingForInput &&
     !paused &&
     (thinking || !!running || (!failed && !digest.cancelledCount && !digest.deniedCount))
+  const status: ProcessStatus = working
+    ? 'running'
+    : waiting || props.waitingForInput
+      ? 'waiting'
+      : unknown || paused
+        ? 'cancelled'
+        : failed
+          ? 'failed'
+          : digest.deniedCount > 0 || digest.cancelledCount > 0
+            ? 'cancelled'
+            : 'done'
   const timing = message.stats?.runtimeTiming
   const elapsed =
     timing?.completedAt !== undefined
@@ -148,8 +193,9 @@ function ProcessHeader({ digest, expanded, props }: { digest: ToolGroupDigest; e
     <span
       data-testid="process-header"
       data-live-progress={working}
-      className="flex min-w-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground">
-      <Layers aria-hidden="true" className="size-3.5 shrink-0" />
+      data-status={status}
+      className="process-group-header flex min-w-0 items-center gap-1.5 text-[13px] font-normal text-muted-foreground">
+      <ProcessStatusIcon status={status} />
       {working ? (
         <PlaceholderShimmerText className="shrink-0">{label}</PlaceholderShimmerText>
       ) : (

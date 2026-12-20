@@ -204,4 +204,69 @@ describe('MessageProcessGroup', () => {
     render(view('completed'))
     expect(screen.getByRole('button')).toHaveAttribute('aria-expanded', 'false')
   })
+
+  describe('status icon', () => {
+    const baseMessage = {
+      id: 'message-1',
+      role: 'assistant',
+      topicId: 'topic-1',
+      createdAt: '2026-01-01T00:00:00Z'
+    } as MessageListItem
+
+    it('shows a check icon for a completed successful group', () => {
+      render(
+        <MessageProcessGroup
+          phase="completed"
+          outcome="success"
+          message={{ ...baseMessage, status: 'success' }}
+          toolItems={[]}>
+          {() => <div>Done detail</div>}
+        </MessageProcessGroup>
+      )
+      const header = screen.getByTestId('process-header')
+      expect(header).toHaveAttribute('data-status', 'done')
+      expect(header.querySelector('.process-status-icon--done')).not.toBeNull()
+    })
+
+    it('shows a pulsing indicator while the group is working', () => {
+      render(
+        <MessageProcessGroup phase="active" message={{ ...baseMessage, status: 'pending' }} toolItems={[]}>
+          {() => <div>Running detail</div>}
+        </MessageProcessGroup>
+      )
+      const header = screen.getByTestId('process-header')
+      expect(header).toHaveAttribute('data-status', 'running')
+      expect(header.querySelector('.process-status-icon--running')).not.toBeNull()
+    })
+
+    it('shows a cross icon for a completed failed group', () => {
+      render(
+        <MessageProcessGroup
+          phase="completed"
+          outcome="error"
+          message={{ ...baseMessage, status: 'success' }}
+          toolItems={[]}>
+          {() => <div>Failed detail</div>}
+        </MessageProcessGroup>
+      )
+      const header = screen.getByTestId('process-header')
+      expect(header).toHaveAttribute('data-status', 'failed')
+      expect(header.querySelector('.process-status-icon--failed')).not.toBeNull()
+    })
+
+    it('keeps a paused cancelled group out of the failed visual state', () => {
+      render(
+        <MessageProcessGroup
+          phase="completed"
+          outcome="error"
+          message={{ ...baseMessage, status: 'paused' }}
+          toolItems={[]}>
+          {() => <div>Cancelled detail</div>}
+        </MessageProcessGroup>
+      )
+      const header = screen.getByTestId('process-header')
+      expect(header).toHaveAttribute('data-status', 'cancelled')
+      expect(header.querySelector('.process-status-icon--failed')).toBeNull()
+    })
+  })
 })

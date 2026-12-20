@@ -25,6 +25,7 @@ import { Route as AppMarketplaceRouteImport } from './routes/app/marketplace'
 import { Route as AppNotesRouteImport } from './routes/app/notes'
 import { Route as AppReleaseNotesRouteImport } from './routes/app/release-notes'
 import { Route as AppScheduledTasksRouteImport } from './routes/app/scheduled-tasks'
+import { Route as AppTaskWorkbenchRouteImport } from './routes/app/task-workbench'
 import { Route as AppTranslateRouteImport } from './routes/app/translate'
 import { Route as AppUsageRouteImport } from './routes/app/usage'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
@@ -172,6 +173,11 @@ const AppReleaseNotesRoute = AppReleaseNotesRouteImport.update({
 const AppScheduledTasksRoute = AppScheduledTasksRouteImport.update({
   id: '/scheduled-tasks',
   path: '/scheduled-tasks',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTaskWorkbenchRoute = AppTaskWorkbenchRouteImport.update({
+  id: '/task-workbench',
+  path: '/task-workbench',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTranslateRoute = AppTranslateRouteImport.update({
@@ -543,6 +549,7 @@ export interface FileRoutesByFullPath {
   '/app/notes': typeof AppNotesRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
+  '/app/task-workbench': typeof AppTaskWorkbenchRoute
   '/app/translate': typeof AppTranslateRoute
   '/app/usage': typeof AppUsageRoute
   '/settings/about': typeof SettingsAboutRoute
@@ -627,6 +634,7 @@ export interface FileRoutesByTo {
   '/app/notes': typeof AppNotesRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
+  '/app/task-workbench': typeof AppTaskWorkbenchRoute
   '/app/translate': typeof AppTranslateRoute
   '/app/usage': typeof AppUsageRoute
   '/settings/about': typeof SettingsAboutRoute
@@ -710,6 +718,7 @@ export interface FileRoutesById {
   '/app/notes': typeof AppNotesRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
+  '/app/task-workbench': typeof AppTaskWorkbenchRoute
   '/app/translate': typeof AppTranslateRoute
   '/app/usage': typeof AppUsageRoute
   '/settings/about': typeof SettingsAboutRoute
@@ -798,6 +807,7 @@ export interface FileRouteTypes {
     | '/app/notes'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
+    | '/app/task-workbench'
     | '/app/translate'
     | '/app/usage'
     | '/settings/about'
@@ -882,6 +892,7 @@ export interface FileRouteTypes {
     | '/app/notes'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
+    | '/app/task-workbench'
     | '/app/translate'
     | '/app/usage'
     | '/settings/about'
@@ -964,6 +975,7 @@ export interface FileRouteTypes {
     | '/app/notes'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
+    | '/app/task-workbench'
     | '/app/translate'
     | '/app/usage'
     | '/settings/about'
@@ -1151,6 +1163,13 @@ declare module '@tanstack/react-router' {
       path: '/scheduled-tasks'
       fullPath: '/app/scheduled-tasks'
       preLoaderRoute: typeof AppScheduledTasksRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/task-workbench': {
+      id: '/app/task-workbench'
+      path: '/task-workbench'
+      fullPath: '/app/task-workbench'
+      preLoaderRoute: typeof AppTaskWorkbenchRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/translate': {
@@ -1675,6 +1694,7 @@ interface AppRouteChildren {
   AppNotesRoute: typeof AppNotesRoute
   AppReleaseNotesRoute: typeof AppReleaseNotesRoute
   AppScheduledTasksRoute: typeof AppScheduledTasksRoute
+  AppTaskWorkbenchRoute: typeof AppTaskWorkbenchRoute
   AppTranslateRoute: typeof AppTranslateRoute
   AppUsageRoute: typeof AppUsageRoute
   AppMiniAppAppIdRoute: typeof AppMiniAppAppIdRoute
@@ -1699,6 +1719,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppNotesRoute: AppNotesRoute,
   AppReleaseNotesRoute: AppReleaseNotesRoute,
   AppScheduledTasksRoute: AppScheduledTasksRoute,
+  AppTaskWorkbenchRoute: AppTaskWorkbenchRoute,
   AppTranslateRoute: AppTranslateRoute,
   AppUsageRoute: AppUsageRoute,
   AppMiniAppAppIdRoute: AppMiniAppAppIdRoute,

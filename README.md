@@ -1,5 +1,7 @@
 # Open Agent Desktop
 
+**后续开发请先读 [Agent 交接入口](handoff/START.md)**，包含产品方案、任务依赖、代码归属和验收用例。
+
 Windows 优先的个人桌面 Agent。用户选定工作目录、提出任务，能看到执行进度、审批写入、随时停止，最终打开经过校验的成果。以 ChatGPT 桌面端的可见交互为体验参考，使用公开协议和可配置的模型服务。
 
 ## 技术选择
@@ -66,4 +68,19 @@ pwsh -NoProfile -File .\Start-M0.ps1
 - [启动日志](.m0/start.log)确认独立数据目录 .m0/profile。Electron 主窗口响应正常。开发服务器仅用于渲染，必须保持启动终端运行。
 - [聊天测试](.m0/smoke.log)通过。复制上游 chatOutputLimitFinishReason 测试与 fixture，仅调整导入和渲染地址至本机 Vite 服务。临时副本测试后移至 .m0。独立测试配置下本地模拟服务验证了[正常回复](.m0/evidence/output-limit-stop-control.png)和[截断提示](.m0/evidence/output-limit-chat.png)。未验证外部模型账户、真实推理和 M1 执行器。
 - .m0 包含运行文件、缓存和个人开发数据，不要发布或提交。
+
+
+## M1 实测与选型
+
+[实测报告](m1/REPORT.md) · [复测说明](m1/README.md) · [逐轮结果](m1/results.json)。M2 首选 Hermes + WorkBuddy，保留 DSH 适配器。已在 Cherry ACP 层验证，正式桌面审批与真实工作区权限仍待验收。
+
+## M2 实测与当前状态（2026-12-20）
+
+**结论：M2a 离线演示可放行；M2b / 真实目录不放行，M2 全部验收条件尚未满足。**
+
+- 已落地 T01–T10 模块与正式桌面集成：共享任务契约、ACP 桥接与故障分类、工作区隔离/暂存、事件存储、报告校验器、任务编排器、提交门、只读 MCP 适配器、`task-workbench` 渲染组件，以及主进程 IPC 路由、`TaskWorkbenchPage` 和 `/app/task-workbench` 入口（侧边栏/启动台）。
+- **真实 Electron 界面验证（回放模式）**：`CS_TASK_WORKBENCH_REPLAY=1` 下打开任务工作台 → 扫描临时目录 `a.md`/`b.md` → 第一轮拒绝写入（状态 `rejected`、目录无输出）→ 第二轮批准写入（状态 `succeeded`、`report.md` 内容等于黄金三行、输入不变）→ 历史可回看。证据见 `handoff/status/T10.md`、`handoff/status/T11.md` 与 `handoff/evidence/`。
+- 回归结果：主进程 93 项、共享契约 9 项、渲染相关 116 项单元测试全部通过；`pnpm typecheck:node`、`pnpm typecheck:web`、`electron-vite build` 均 exit 0；Electron Playwright 冒烟 1 passed。
+- **未验证/受阻**：真实 Hermes/DSH 文件系统隔离未证明，真实目录任务默认关闭；主进程未接入真实 ACP 传输，未跑真实 WorkBuddy 网关连续三轮；只读 MCP 未注册为真实 stdio server；A06/A07/A08 主要为单元故障注入覆盖。逐项状态与缺口见 [验收表](handoff/ACCEPTANCE.md)。
+- 回放模式明确标注「合成回放模式：使用进程内确定性替身，不调用真实网关」，不得当作真实运行时或真实隔离证据。
 

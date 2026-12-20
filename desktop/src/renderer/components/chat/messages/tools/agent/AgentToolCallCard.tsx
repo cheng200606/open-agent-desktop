@@ -13,6 +13,8 @@ import {
 import { isDeferredToolOutput, isPersistedToolOutput } from '@shared/ai/transport'
 import { isPlainRecord } from '@shared/utils/type'
 
+import '@renderer/assets/styles/chatgpt-messages.css'
+
 import { BackgroundLabel, BackgroundShellContext } from '../../blocks/BackgroundShellContext'
 import { useOptionalMessageListActions } from '../../MessageListProvider'
 import { ToolRowFrame } from '../frame/ToolRowFrame'
@@ -315,6 +317,7 @@ export function AgentToolCallCard({
 
   const shell = presentation.key === AgentToolsType.Bash || presentation.key === AgentToolsType.BashOutput
   const background = shell && toolCallId && use(BackgroundShellContext).has(toolCallId)
+  const rowClassName = `agent-tool-call-card${shell ? ' rounded-lg bg-muted/50 px-3 py-1' : ''}`
   const statusIndicator =
     background && !hasError ? (
       <BackgroundLabel id={toolCallId}>{t('message.tools.agent_background')}</BackgroundLabel>
@@ -333,7 +336,7 @@ export function AgentToolCallCard({
     <ToolRowFrame
       phase={phase}
       variant="agent"
-      className={shell ? 'rounded-lg bg-muted/50 px-3 py-1' : undefined}
+      className={rowClassName}
       preview={presentation.preview}
       chevron={canShowInlineDetails ? 'always' : 'none'}
       isStreaming={isStreaming && !canonicalTool?.turnEnded}

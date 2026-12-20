@@ -1,0 +1,151 @@
+﻿{
+    "generatedAt":  "2026-12-20T23:39:07.3982493+08:00",
+    "projectRoot":  "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop",
+    "summary":  {
+                    "total":  23,
+                    "ok":  21,
+                    "warn":  1,
+                    "info":  1,
+                    "fail":  0
+                },
+    "checks":  [
+                   {
+                       "category":  "toolchain",
+                       "name":  "node",
+                       "status":  "ok",
+                       "detail":  "v26.15.1 at D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\.m0\\node-v26.15.1-win-x64\\node.exe"
+                   },
+                   {
+                       "category":  "toolchain",
+                       "name":  "pnpm",
+                       "status":  "ok",
+                       "detail":  "12.6.0 at D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\.m0\\pnpm.cmd"
+                   },
+                   {
+                       "category":  "toolchain",
+                       "name":  "pwsh",
+                       "status":  "warn",
+                       "detail":  "PowerShell 7 (pwsh) not on PATH; Start-M0.ps1 and M1 docs assume pwsh 7."
+                   },
+                   {
+                       "category":  "repo",
+                       "name":  "desktop nested repo",
+                       "status":  "ok",
+                       "detail":  "branch=feature/task-workbench head=cf5e95e7 top=D:/ProfessionalSoftware/Project/Open Agent Desktop/desktop"
+                   },
+                   {
+                       "category":  "repo",
+                       "name":  "desktop branch",
+                       "status":  "ok",
+                       "detail":  "feature/task-workbench"
+                   },
+                   {
+                       "category":  "repo",
+                       "name":  "desktop working tree",
+                       "status":  "ok",
+                       "detail":  "clean"
+                   },
+                   {
+                       "category":  "repo",
+                       "name":  "desktop remotes",
+                       "status":  "ok",
+                       "detail":  "upstream"
+                   },
+                   {
+                       "category":  "repo",
+                       "name":  "root repo",
+                       "status":  "ok",
+                       "detail":  "branch=main dirty=True"
+                   },
+                   {
+                       "category":  "references",
+                       "name":  "references/cherry-studio",
+                       "status":  "ok",
+                       "detail":  "HEAD=cf5e95e778ad85e64a24fc514be0e234f12cf267"
+                   },
+                   {
+                       "category":  "references",
+                       "name":  "references/hermes-agent",
+                       "status":  "ok",
+                       "detail":  "HEAD=89d051cef4283d8006fb52186e751282c05f9d42"
+                   },
+                   {
+                       "category":  "references",
+                       "name":  "references/deepseek-harness",
+                       "status":  "ok",
+                       "detail":  "HEAD=9e7a0955611d0ce6ad198b8b750cbb90ee1d120b"
+                   },
+                   {
+                       "category":  "services",
+                       "name":  "workbuddy gateway (8787)",
+                       "status":  "ok",
+                       "detail":  "listening pid=45596"
+                   },
+                   {
+                       "category":  "services",
+                       "name":  "qwen server (18541)",
+                       "status":  "info",
+                       "detail":  "not running (user-managed; start only when a task needs it)"
+                   },
+                   {
+                       "category":  "runtime",
+                       "name":  "node runtime",
+                       "status":  "ok",
+                       "detail":  ".m0/node-v26.15.1-win-x64/node.exe"
+                   },
+                   {
+                       "category":  "runtime",
+                       "name":  "hermes venv",
+                       "status":  "ok",
+                       "detail":  ".m1/h314/Scripts/hermes.exe"
+                   },
+                   {
+                       "category":  "runtime",
+                       "name":  "dsh package",
+                       "status":  "ok",
+                       "detail":  ".m1/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"
+                   },
+                   {
+                       "category":  "runtime",
+                       "name":  "electron binary",
+                       "status":  "ok",
+                       "detail":  ".m0/electron/electron.exe"
+                   },
+                   {
+                       "category":  "runtime",
+                       "name":  "profile root",
+                       "status":  "ok",
+                       "detail":  ".m0/profile"
+                   },
+                   {
+                       "category":  "m0",
+                       "name":  ".m0/smoke.log",
+                       "status":  "ok",
+                       "detail":  "2026-12-20 22:26 467 bytes"
+                   },
+                   {
+                       "category":  "m0",
+                       "name":  ".m0/start.log",
+                       "status":  "ok",
+                       "detail":  "2026-12-20 23:25 177122 bytes"
+                   },
+                   {
+                       "category":  "m0",
+                       "name":  ".m0/evidence/output-limit-chat.png",
+                       "status":  "ok",
+                       "detail":  "2026-12-20 22:26 104562 bytes"
+                   },
+                   {
+                       "category":  "m0",
+                       "name":  ".m0/evidence/output-limit-stop-control.png",
+                       "status":  "ok",
+                       "detail":  "2026-12-20 22:26 71103 bytes"
+                   },
+                   {
+                       "category":  "m0",
+                       "name":  "smoke result",
+                       "status":  "ok",
+                       "detail":  "1 passed"
+                   }
+               ]
+}

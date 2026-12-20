@@ -7606,6 +7606,7 @@
   "title.openclaw": "OpenClaw",
   "title.paintings": "绘画",
   "title.settings": "设置",
+  "title.task_workbench": "任务工作台",
   "title.translate": "翻译",
   "title.work": "工作",
   "toast.error.account": "打开“$t(settings.profile.title)”",

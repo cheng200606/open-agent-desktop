@@ -1,0 +1,89 @@
+/* Component-local styles for the Task Workbench panel. Only semantic tokens and color-mix — no raw colors. */
+@layer app {
+  .oad-tw-shell {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .oad-tw-history-pane {
+    flex: none;
+    width: 100%;
+    min-width: 0;
+    max-height: 16rem;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--sidebar-border);
+    background-color: var(--sidebar);
+    color: var(--sidebar-foreground);
+  }
+
+  @media (min-width: 760px) {
+    .oad-tw-shell {
+      flex-direction: row;
+    }
+
+    .oad-tw-history-pane {
+      width: 17rem;
+      max-height: none;
+      border-bottom: 0;
+      border-right: 1px solid var(--sidebar-border);
+    }
+  }
+
+  .oad-tw-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .oad-tw-stream {
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    width: 100%;
+    max-width: 48rem;
+    min-width: 0;
+    margin-inline: auto;
+    padding: 1rem 1rem 1.5rem;
+  }
+
+  .oad-tw-composer-dock {
+    position: sticky;
+    bottom: 0;
+    width: 100%;
+    padding: 0.25rem 1rem 1rem;
+    background: linear-gradient(to top, var(--background) 70%, color-mix(in oklab, var(--background) 0%, transparent));
+  }
+
+  .oad-tw-composer-shell {
+    width: 100%;
+    max-width: 48rem;
+    margin-inline: auto;
+  }
+
+  .oad-tw-enter {
+    animation: oad-tw-rise 200ms ease-out both;
+  }
+
+  @keyframes oad-tw-rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .oad-tw-enter {
+      animation: none;
+    }
+  }
+}

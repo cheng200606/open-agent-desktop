@@ -34,7 +34,7 @@ export function UserAvatar({ user, className }: { user: SidebarUser; className?:
         ) : isEmojiAvatar ? (
           <EmojiIcon emoji={user.avatar!} fluid />
         ) : (
-          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-blue-400 to-indigo-500 text-[10px] text-white">
+          <div className="flex h-full w-full items-center justify-center bg-secondary text-[10px] text-secondary-foreground">
             {getUserAvatarFallback(user)}
           </div>
         )}

@@ -1,0 +1,75 @@
+/*
+ * Message stream polish (slice C): process groups, reasoning blocks,
+ * exploration folds and agent tool rows in the chat message surface.
+ *
+ * Scope: message-stream chrome only. Composer/input-area styling is owned
+ * by the theme slice and must not be authored here.
+ *
+ * Colors resolve through semantic tokens only; blends use color-mix. No raw
+ * palette values are declared in this file.
+ */
+
+@layer app {
+  /* ---- Process group header ---- */
+  .message-process .process-group-header {
+    gap: 0.375rem;
+  }
+
+  .process-group-header[data-status='failed'] {
+    color: var(--error);
+  }
+
+  /* ---- Unified status icon ----
+   * pending/waiting: hollow circle; running: pulsing dot; done: check;
+   * failed: cross; cancelled/denied/unknown: muted hollow circle.
+   */
+  .process-status-icon {
+    display: inline-flex;
+    width: 0.875rem;
+    height: 0.875rem;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .process-status-icon--running {
+    color: var(--primary);
+  }
+
+  .process-status-icon--running::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: currentColor;
+    animation: process-status-pulse 1.6s ease-in-out infinite;
+  }
+
+  @keyframes process-status-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+      transform: scale(0.8);
+    }
+    50% {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .process-status-icon--running::before {
+      animation: none;
+    }
+  }
+
+  /* ---- Reasoning (thinking) block ---- */
+  .message-thought-container .message-thought-header {
+    gap: 0.375rem;
+  }
+
+  /* ---- Exploration fold ---- */
+  .tool-explore-fold__header {
+    gap: 0.375rem;
+  }
+}

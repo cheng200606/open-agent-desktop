@@ -6,6 +6,8 @@ import { technical, StreamFollow, StreamText } from '@renderer/components/Stream
 import { useProjectionPart } from '@renderer/hooks/agent/useProjectionPart'
 import type { CherryMessagePart } from '@shared/data/types/message'
 
+import '@renderer/assets/styles/chatgpt-messages.css'
+
 import { useMessageDisclosureState } from '../hooks/useMessageDisclosureState'
 import ChatMarkdown from '../markdown/ChatMarkdown'
 import { useMessageRenderConfig } from '../MessageListProvider'
@@ -153,7 +155,7 @@ const ThinkingBlock: React.FC<Props> = ({
         tabIndex={0}
         aria-expanded={isExpanded}
         aria-controls={contentId}
-        className="w-full rounded border-0 bg-transparent p-0 text-left focus-visible:bg-accent/50"
+        className="message-thought-header w-full rounded border-0 bg-transparent p-0 text-left focus-visible:bg-accent/50"
         onClick={() => withScrollAnchor(toggleExpanded)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return

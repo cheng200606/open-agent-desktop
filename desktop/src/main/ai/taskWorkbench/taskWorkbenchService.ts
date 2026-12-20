@@ -1,0 +1,636 @@
+/**
+ * T07 — Main-process task orchestration for the Task Workbench (M2a/M2b core).
+ *
+ * Owns the task state machine end to end: idempotent creation -> preflight -> isolated
+ * staging -> ACP turn -> independent validation (at most one correction) -> approval ->
+ * atomic commit -> reconciliation. Every step is persisted before the next one starts.
+ */
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+
+import {
+  canRequestCorrection,
+  canTransitionTask,
+  isTaskWorkbenchEnabled,
+  isTerminalTaskState,
+  makeTaskEvent,
+  type TaskApprovalRequest,
+  type TaskCreateRequest,
+  type TaskDecisionRequest,
+  type TaskEvent,
+  type TaskEventPayloads,
+  type TaskEventType,
+  type TaskFailureCode,
+  type TaskRecord,
+  type TaskStopRequest
+} from '@shared/ai/taskWorkbench'
+
+import { TaskAcpBridge, type TaskRuntimeLease } from '../runtime/acp/taskAcpBridge'
+import {
+  commitApprovedWrite,
+  createApprovalRequest,
+  hashContent,
+  reconcileCommitOnRestart,
+  type CommitOutcome
+} from './commitGate'
+import {
+  validateMarkdownReport,
+  type MarkdownSourceInput,
+  type ValidationIssue,
+  type ValidationResult
+} from './reportValidator'
+import { TaskEventStore } from './taskEventStore'
+import {
+  assertExecutorSandboxed,
+  cleanupStagingWorkspace,
+  resolveWorkspacePath,
+  sha256File,
+  stageWorkspace,
+  WorkspaceBoundaryError,
+  type ExecutorIsolationCapabilities,
+  type StagingWorkspace
+} from './workspaceIsolation'
+
+export type OrchestratorErrorCode =
+  | 'task_workbench_disabled'
+  | 'task_not_found'
+  | 'invalid_request'
+  | 'unsupported_format'
+  | 'stale_revision'
+  | 'task_terminal'
+  | 'approval_replayed'
+  | 'approval_stale'
+  | 'approval_mismatch'
+  | 'pending_context_missing'
+
+export class TaskWorkbenchError extends Error {
+  readonly code: OrchestratorErrorCode
+
+  constructor(code: OrchestratorErrorCode, message: string) {
+    super(message)
+    this.name = 'TaskWorkbenchError'
+    this.code = code
+  }
+}
+
+export interface StartTaskInput extends TaskCreateRequest {
+  readonly sourceDir: string
+  readonly targetRoot?: string
+  readonly inputNames: readonly string[]
+  readonly outputName?: string
+  readonly contextWindow?: number
+  readonly configVersion?: string
+}
+
+export interface TaskWorkbenchOptions {
+  readonly store: TaskEventStore
+  readonly bridge: TaskAcpBridge
+  readonly stagingParent: string
+  /** Isolation proofs of the real executor. Required unless syntheticTransport is true. */
+  readonly executorCapabilities?: ExecutorIsolationCapabilities
+  /** True only for in-process test transports that never touch the real filesystem. */
+  readonly syntheticTransport?: boolean
+  readonly env?: Record<string, string | undefined>
+  readonly now?: () => string
+  readonly generateId?: () => string
+  readonly validator?: typeof validateMarkdownReport
+  readonly turnTimeoutMs?: number
+  /** Resolves the persisted workspace root for a task during restart reconciliation. */
+  readonly targetRootForTask?: (task: TaskRecord) => string | undefined
+}
+
+interface PendingBinding {
+  readonly approval: TaskApprovalRequest
+  readonly candidateContent: string
+  readonly sourceRoot: string
+  readonly targetRoot: string
+  readonly staging: StagingWorkspace
+}
+
+export interface ReconcileInput {
+  readonly targetRoot: string
+  readonly decisions?: ReadonlyMap<string, 'approve' | 'reject'>
+}
+
+export interface StopOptions {
+  readonly onCancellationRequested?: () => void
+}
+
+const DEFAULT_OUTPUT_NAME = 'report.md'
+
+function formatIssues(issues: readonly ValidationIssue[]): string {
+  return issues
+    .slice(0, 8)
+    .map((issue) => {
+      const where = issue.line != null ? `line ${issue.line}` : issue.code
+      return `${where}: ${issue.message}`
+    })
+    .join('; ')
+}
+
+export function buildCorrectionPrompt(issues: readonly ValidationIssue[]): string {
+  const list = issues
+    .slice(0, 12)
+    .map((issue, index) => {
+      const where = issue.line != null ? ` (report line ${issue.line})` : ''
+      return `${index + 1}. [${issue.code}]${where} ${issue.message}`
+    })
+    .join('\n')
+  return [
+    'The generated report.md failed independent validation. Fix every issue below and output the complete corrected report.',
+    'Do not include completed items, checkbox markers, commentary, or extra lines.',
+    list
+  ].join('\n')
+}
+
+export function buildTaskPrompt(input: {
+  userPrompt: string
+  inputNames: readonly string[]
+  outputName: string
+}): string {
+  return [
+    input.userPrompt.trim(),
+    '',
+    `You are working in an isolated staging directory. Read only these input files: ${input.inputNames.join(', ')}.`,
+    `Write the result as ${input.outputName} with one line per unfinished checkbox item, formatted "<source file name>: <item text>".`,
+    'Keep source file order then original line order. Skip completed items ([x]). Do not add extra lines.'
+  ].join('\n')
+}
+
+export class TaskWorkbenchOrchestrator {
+  private readonly store: TaskEventStore
+  private readonly bridge: TaskAcpBridge
+  private readonly stagingParent: string
+  private readonly executorCapabilities?: ExecutorIsolationCapabilities
+  private readonly syntheticTransport: boolean
+  private readonly env: Record<string, string | undefined>
+  private readonly now: () => string
+  private readonly generateId: () => string
+  private readonly validator: typeof validateMarkdownReport
+  private readonly targetRootForTask?: (task: TaskRecord) => string | undefined
+  private readonly pending = new Map<string, PendingBinding>()
+  private readonly leases = new Map<string, TaskRuntimeLease>()
+  private readonly staging = new Map<string, StagingWorkspace>()
+  private readonly cancelled = new Set<string>()
+  private readonly usedApprovalIds = new Set<string>()
+
+  constructor(options: TaskWorkbenchOptions) {
+    this.store = options.store
+    this.bridge = options.bridge
+    this.stagingParent = options.stagingParent
+    this.executorCapabilities = options.executorCapabilities
+    this.syntheticTransport = options.syntheticTransport ?? false
+    this.env = options.env ?? {}
+    this.now = options.now ?? (() => new Date().toISOString())
+    this.generateId = options.generateId ?? (() => crypto.randomUUID())
+    this.validator = options.validator ?? validateMarkdownReport
+    this.targetRootForTask = options.targetRootForTask
+  }
+
+  private append<K extends TaskEventType>(taskId: string, type: K, payload: TaskEventPayloads[K]): TaskRecord {
+    const current = this.store.getTask(taskId)
+    if (!current) throw new TaskWorkbenchError('task_not_found', `Unknown task: ${taskId}`)
+    const event = makeTaskEvent(taskId, current.lastSeq + 1, type, payload, this.now()) as TaskEvent
+    const result = this.store.appendEvent(event)
+    if (result.status === 'gap') {
+      throw new TaskWorkbenchError('invalid_request', `Event gap for task ${taskId} from seq ${result.missingFrom}`)
+    }
+    return result.task
+  }
+
+  private transition(taskId: string, to: TaskRecord['state'], reason?: string): TaskRecord {
+    const current = this.store.getTask(taskId)
+    if (!current) throw new TaskWorkbenchError('task_not_found', `Unknown task: ${taskId}`)
+    if (!canTransitionTask(current.state, to)) {
+      throw new TaskWorkbenchError('stale_revision', `Illegal transition ${current.state} -> ${to} for task ${taskId}`)
+    }
+    return this.append(taskId, 'state.changed', { from: current.state, to, ...(reason ? { reason } : {}) })
+  }
+
+  private async fail(taskId: string, code: TaskFailureCode, message: string, retryable?: boolean): Promise<TaskRecord> {
+    let task = this.store.getTask(taskId)
+    if (!task) throw new TaskWorkbenchError('task_not_found', `Unknown task: ${taskId}`)
+    if (!isTerminalTaskState(task.state)) {
+      task = this.append(taskId, 'task.failed', { code, message, ...(retryable != null ? { retryable } : {}) })
+    }
+    await this.releaseResources(taskId)
+    return task
+  }
+
+  private async releaseResources(taskId: string): Promise<void> {
+    const lease = this.leases.get(taskId)
+    this.leases.delete(taskId)
+    if (lease) await this.bridge.closeLease(lease)
+    this.pending.delete(taskId)
+    const staging = this.staging.get(taskId) ?? undefined
+    this.staging.delete(taskId)
+    if (staging) cleanupStagingWorkspace(staging)
+  }
+
+  private stagedSources(staging: StagingWorkspace): MarkdownSourceInput[] {
+    return staging.inputs.map((input) => ({
+      name: input.name,
+      content: fs.readFileSync(input.stagedPath, 'utf8'),
+      sha256: input.sha256
+    }))
+  }
+
+  private readStagedDraft(staging: StagingWorkspace, outputName: string): string | undefined {
+    for (const candidate of [outputName, path.basename(outputName)]) {
+      try {
+        const resolved = resolveWorkspacePath(staging.root, candidate)
+        if (fs.existsSync(resolved) && fs.lstatSync(resolved).isFile()) {
+          return fs.readFileSync(resolved, 'utf8')
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    return undefined
+  }
+
+  private readTargetBase(targetRoot: string, outputName: string): string | null {
+    const resolved = resolveWorkspacePath(targetRoot, outputName)
+    if (!fs.existsSync(resolved)) return null
+    const stat = fs.lstatSync(resolved)
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new WorkspaceBoundaryError('not_a_regular_file', `Target must be a regular file: ${outputName}`, outputName)
+    }
+    return fs.readFileSync(resolved, 'utf8')
+  }
+
+  /**
+   * Creates (or returns the existing) task and runs it until awaiting approval, success
+   * (no pending items), or a terminal failure. Repeated calls with the same requestId
+   * return the original task without starting another run.
+   */
+  async startTask(input: StartTaskInput): Promise<TaskRecord> {
+    if (!isTaskWorkbenchEnabled(this.env)) {
+      throw new TaskWorkbenchError('task_workbench_disabled', 'Task Workbench feature flag is off')
+    }
+    if (!input.requestId?.trim() || !input.sourceDir || input.inputNames.length === 0) {
+      throw new TaskWorkbenchError('invalid_request', 'requestId, sourceDir and at least one input file are required')
+    }
+    const outputName = input.outputName ?? DEFAULT_OUTPUT_NAME
+    if (!outputName.toLowerCase().endsWith('.md')) {
+      throw new TaskWorkbenchError('unsupported_format', 'Only UTF-8 Markdown output is supported in v0.1')
+    }
+
+    const { task: created, created: isNew } = this.store.createTask({
+      id: this.generateId(),
+      requestId: input.requestId,
+      sessionId: input.sessionId,
+      workspaceId: input.workspaceId,
+      runtime: input.runtime,
+      model: input.model,
+      prompt: input.prompt
+    })
+    if (!isNew) return created
+
+    const taskId = created.id
+    try {
+      // Compute input hashes before staging so the created event records the authorized inputs.
+      const inputHashes = input.inputNames.map((name) => {
+        const resolved = resolveWorkspacePath(input.sourceDir, name)
+        if (!fs.lstatSync(resolved).isFile()) {
+          throw new WorkspaceBoundaryError('not_a_regular_file', `Input must be a regular file: ${name}`, name)
+        }
+        return { name: path.basename(name), sha256: sha256File(resolved) }
+      })
+      this.append(taskId, 'task.created', {
+        requestId: input.requestId,
+        sessionId: input.sessionId,
+        workspaceId: input.workspaceId,
+        runtime: input.runtime,
+        model: input.model,
+        inputHashes
+      })
+      this.transition(taskId, 'preparing')
+
+      if (!this.syntheticTransport) {
+        assertExecutorSandboxed(
+          this.executorCapabilities ?? {
+            confinesToDirectory: false,
+            blocksLinks: false,
+            blocksDirectWrites: false
+          }
+        )
+      }
+
+      const preflight = await this.bridge.preflight({
+        runtime: input.runtime,
+        model: input.model,
+        ...(input.contextWindow != null ? { contextWindow: input.contextWindow } : {})
+      })
+      if (!preflight.ok) {
+        return await this.fail(taskId, preflight.code, preflight.message)
+      }
+
+      const staging = stageWorkspace({
+        sourceDir: input.sourceDir,
+        stagingParent: this.stagingParent,
+        inputNames: input.inputNames,
+        name: `staging-${taskId}`
+      })
+      this.staging.set(taskId, staging)
+      const targetRoot = input.targetRoot ?? input.sourceDir
+
+      this.transition(taskId, 'running')
+      let lease: TaskRuntimeLease
+      try {
+        lease = await this.bridge.acquireSession({
+          runtime: input.runtime,
+          model: input.model,
+          cwd: staging.root,
+          projectId: input.workspaceId,
+          workspaceId: input.workspaceId,
+          configVersion: input.configVersion
+        })
+      } catch (error) {
+        const code = (error as { code?: TaskFailureCode }).code ?? 'runtime_unavailable'
+        return await this.fail(taskId, code, (error as Error).message)
+      }
+      this.leases.set(taskId, lease)
+      this.append(taskId, 'runtime.event', {
+        kind: 'session',
+        summary: `Session ${lease.session.sessionId} ready (${input.runtime}/${input.model})`
+      })
+
+      let prompt = buildTaskPrompt({ userPrompt: input.prompt, inputNames: input.inputNames, outputName })
+
+      for (;;) {
+        const result = await this.bridge.runTurn(lease, prompt, (event) => {
+          if (this.cancelled.has(taskId)) return
+          const current = this.store.getTask(taskId)
+          if (!current || isTerminalTaskState(current.state)) return
+          if (event.kind === 'tool' && event.tool) {
+            this.append(taskId, 'tool.event', {
+              name: event.tool.name,
+              status: event.tool.status,
+              summary: event.summary
+            })
+          } else {
+            this.append(taskId, 'runtime.event', {
+              kind: event.kind === 'tool' ? 'status' : event.kind,
+              summary: event.summary
+            })
+          }
+        })
+
+        if (this.cancelled.has(taskId)) {
+          return this.store.getTask(taskId)!
+        }
+        // The task may have been stopped or interrupted while the turn was in flight;
+        // a late completion must never move into validation or approval.
+        const progress = this.store.getTask(taskId)
+        if (!progress || isTerminalTaskState(progress.state) || progress.state !== 'running') {
+          return progress!
+        }
+        if (!result.ok) {
+          return await this.fail(
+            taskId,
+            result.code ?? 'runtime_unavailable',
+            result.message ?? 'Runtime turn failed',
+            result.retryable
+          )
+        }
+
+        const draft = result.draft ?? this.readStagedDraft(staging, outputName) ?? ''
+        const afterTurn = this.store.getTask(taskId)!
+        if (afterTurn.state === 'running') this.transition(taskId, 'validating')
+
+        const validation: ValidationResult = this.validator(this.stagedSources(staging), draft, {
+          outputName,
+          expectedInputHashes: Object.fromEntries(staging.inputs.map((item) => [item.name, item.sha256]))
+        })
+        const validationTask = this.store.getTask(taskId)!
+        const attemptNumber = validationTask.attempt + 1
+        this.append(taskId, 'validation.result', {
+          ok: validation.ok,
+          attempt: attemptNumber,
+          issueCount: validation.issues.length,
+          summary: validation.ok
+            ? `${validation.expectedLines.length} expected line(s) matched`
+            : formatIssues(validation.issues)
+        })
+
+        if (!validation.ok) {
+          const failedTask = this.store.getTask(taskId)!
+          if (canRequestCorrection(failedTask)) {
+            this.transition(taskId, 'running', 'validation_correction')
+            prompt = buildCorrectionPrompt(validation.issues)
+            continue
+          }
+          return await this.fail(taskId, 'validation_failed', formatIssues(validation.issues) || 'Validation failed')
+        }
+
+        if (validation.noPendingItems) {
+          const done = this.transition(taskId, 'succeeded', 'no_pending_items')
+          await this.releaseResources(taskId)
+          return done
+        }
+
+        this.transition(taskId, 'awaitingApproval')
+        const awaiting = this.store.getTask(taskId)!
+        const normalized = draft
+        let baseContent: string | null
+        baseContent = this.readTargetBase(targetRoot, outputName)
+        const approval = createApprovalRequest({
+          taskId,
+          revision: awaiting.revision,
+          targetPath: outputName,
+          candidateContent: normalized,
+          baseContent,
+          sources: staging.inputs.map((item) => ({ name: item.name, sha256: item.sha256 })),
+          approvalId: `${taskId}-approval-${awaiting.revision}`
+        })
+        this.append(taskId, 'approval.requested', { approval })
+        this.append(taskId, 'artifact.ready', {
+          artifact: {
+            name: outputName,
+            path: outputName,
+            sha256: approval.candidateHash,
+            bytes: Buffer.byteLength(normalized, 'utf8')
+          }
+        })
+        this.pending.set(taskId, {
+          approval,
+          candidateContent: normalized,
+          sourceRoot: staging.sourceDir,
+          targetRoot,
+          staging
+        })
+        return this.store.getTask(taskId)!
+      }
+    } catch (error) {
+      if (error instanceof WorkspaceBoundaryError) {
+        const code: TaskFailureCode =
+          error.code === 'unsupported_format' ? 'unsupported_format' : 'isolation_unverified'
+        return await this.fail(taskId, code, error.message)
+      }
+      const message = error instanceof Error ? error.message : String(error)
+      return await this.fail(taskId, 'internal_error', message)
+    }
+  }
+
+  private requireAwaiting(
+    taskId: string,
+    decision: TaskDecisionRequest
+  ): { task: TaskRecord; binding: PendingBinding } {
+    const task = this.store.getTask(taskId)
+    if (!task) throw new TaskWorkbenchError('task_not_found', `Unknown task: ${taskId}`)
+    if (isTerminalTaskState(task.state)) {
+      if (task.state === 'succeeded' || this.usedApprovalIds.has(decision.approvalId)) {
+        throw new TaskWorkbenchError('approval_replayed', 'This task or approval was already handled')
+      }
+      throw new TaskWorkbenchError('task_terminal', `Task ${taskId} is already ${task.state}`)
+    }
+    if (task.state !== 'awaitingApproval') {
+      throw new TaskWorkbenchError('approval_stale', `Task is ${task.state}, not awaiting approval`)
+    }
+    if (task.revision !== decision.expectedRevision) {
+      throw new TaskWorkbenchError('approval_stale', 'Task revision changed; request a fresh approval')
+    }
+    if (!task.pendingApproval || task.pendingApproval.approvalId !== decision.approvalId) {
+      throw new TaskWorkbenchError('approval_mismatch', 'Approval id does not match the pending request')
+    }
+    const binding = this.pending.get(taskId)
+    if (!binding) {
+      throw new TaskWorkbenchError(
+        'pending_context_missing',
+        'Pending approval context is not available in this process'
+      )
+    }
+    return { task, binding }
+  }
+
+  async approve(taskId: string, decision: TaskDecisionRequest): Promise<TaskRecord> {
+    const { task, binding } = this.requireAwaiting(taskId, decision)
+    this.append(taskId, 'approval.resolved', { approvalId: decision.approvalId, approved: true })
+    this.transition(taskId, 'committing')
+    this.append(taskId, 'commit.intent', {
+      approvalId: binding.approval.approvalId,
+      targetPath: binding.approval.targetPath,
+      candidateHash: binding.approval.candidateHash,
+      baseHash: binding.approval.baseHash
+    })
+
+    let outcome: CommitOutcome
+    try {
+      outcome = commitApprovedWrite({
+        approval: binding.approval,
+        approvalOwnerId: task.id,
+        expectedRevision: binding.approval.revision,
+        targetRoot: binding.targetRoot,
+        sourceRoot: binding.sourceRoot,
+        candidateContent: binding.candidateContent,
+        usedApprovalIds: this.usedApprovalIds,
+        isCancelled: () => this.cancelled.has(taskId)
+      })
+    } catch (error) {
+      outcome = { ok: false, code: 'write_failed', message: (error as Error).message, targetWritten: false }
+    }
+
+    const resultEvent = outcome.ok
+      ? this.append(taskId, 'commit.result', { ok: true, targetPath: outcome.targetPath, sha256: outcome.sha256 })
+      : this.append(taskId, 'commit.result', {
+          ok: false,
+          targetPath: binding.approval.targetPath,
+          errorCode: outcome.code
+        })
+
+    await this.releaseResources(taskId)
+    return resultEvent
+  }
+
+  async reject(taskId: string, decision: TaskDecisionRequest): Promise<TaskRecord> {
+    this.requireAwaiting(taskId, decision)
+    this.usedApprovalIds.add(decision.approvalId)
+    this.append(taskId, 'approval.resolved', { approvalId: decision.approvalId, approved: false })
+    const rejected = this.append(taskId, 'task.failed', {
+      code: 'approval_rejected',
+      message: 'Write rejected by user'
+    })
+    await this.releaseResources(taskId)
+    return rejected
+  }
+
+  async stop(taskId: string, request: TaskStopRequest, options: StopOptions = {}): Promise<TaskRecord> {
+    const task = this.store.getTask(taskId)
+    if (!task) throw new TaskWorkbenchError('task_not_found', `Unknown task: ${taskId}`)
+    if (isTerminalTaskState(task.state)) return task
+    if (task.revision !== request.expectedRevision) {
+      throw new TaskWorkbenchError('stale_revision', 'Task revision changed; reload before stopping')
+    }
+    this.cancelled.add(taskId)
+    options.onCancellationRequested?.()
+    let current = this.transition(taskId, 'cancelling', 'user_stop')
+    const lease = this.leases.get(taskId)
+    if (lease) {
+      this.leases.delete(taskId)
+      await this.bridge.cancelLease(lease)
+    }
+    current = this.store.getTask(taskId)!
+    if (current.state === 'cancelling') {
+      current = this.transition(taskId, 'cancelled', 'cancelled_by_user')
+    }
+    await this.releaseResources(taskId)
+    return current
+  }
+
+  /**
+   * Restart reconciliation. Tasks left in `committing` are compared against disk and
+   * never auto-rewritten; active tasks are marked interrupted.
+   */
+  async reconcileAfterRestart(input: ReconcileInput): Promise<TaskRecord[]> {
+    const results: TaskRecord[] = []
+    for (const task of this.store.listTasks()) {
+      if (isTerminalTaskState(task.state)) {
+        results.push(task)
+        continue
+      }
+      if (task.state === 'committing') {
+        const events = this.store.readEvents(task.id)
+        const intent = [...events].reverse().find((event) => event.type === 'commit.intent')
+        if (!intent || intent.type !== 'commit.intent') {
+          results.push(await this.fail(task.id, 'internal_error', 'Missing commit intent; manual check required'))
+          continue
+        }
+        const { targetPath, candidateHash, baseHash } = intent.payload
+        const taskTargetRoot = this.targetRootForTask?.(task) ?? input.targetRoot
+        const reconciled = reconcileCommitOnRestart({
+          targetRoot: taskTargetRoot,
+          targetPath,
+          candidateHash,
+          baseHash
+        })
+        if (reconciled.outcome === 'committed') {
+          await this.releaseResources(task.id)
+          results.push(this.append(task.id, 'commit.result', { ok: true, targetPath, sha256: candidateHash }))
+        } else if (reconciled.outcome === 'not_committed') {
+          results.push(
+            await this.fail(task.id, 'write_failed', `Commit did not land before restart: ${reconciled.detail}`)
+          )
+        } else {
+          results.push(await this.fail(task.id, 'write_failed', `Manual check required: ${reconciled.detail}`))
+        }
+        continue
+      }
+      // Any other non-terminal state cannot continue safely; surface it as interrupted.
+      if (canTransitionTask(task.state, 'interrupted')) {
+        const interrupted = this.transition(task.id, 'interrupted', 'restart_recovery')
+        await this.releaseResources(task.id)
+        results.push(interrupted)
+      } else {
+        results.push(
+          await this.fail(task.id, 'process_exited', `Interrupted during ${task.state}; manual check required`, true)
+        )
+      }
+    }
+    return results
+  }
+
+  /** Public helper for tests/UI: recompute candidate hash without exposing raw content. */
+  static hashContent = hashContent
+}

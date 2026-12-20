@@ -42,6 +42,7 @@ export const ROUTE_ICONS: Record<string, IconComponent> = {
   '/app/launchpad': Rocket,
   '/app/api-gateway': SIDEBAR_ICON_COMPONENTS.api_gateway,
   '/app/usage': SIDEBAR_ICON_COMPONENTS.usage,
+  '/app/task-workbench': SIDEBAR_ICON_COMPONENTS.task_workbench,
   '/app/knowledge': FileSearch,
   '/app/file-preview': ScanSearch,
   '/app/files': Folder,

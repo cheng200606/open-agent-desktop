@@ -1,0 +1,142 @@
+/*
+ * ChatGPT-style shell layer (slice B).
+ *
+ * Host-local surface refinements for the chat workspace and its navigation.
+ * Every color here is derived from existing semantic tokens through color-mix;
+ * no raw palette values are declared. Light and dark resolve through the shared
+ * `.dark` ancestor selector used by the rest of the renderer.
+ *
+ * Scope hooks (verified against the source):
+ *  - [data-ui~='app.shell']        whole application shell (sidebar + content)
+ *  - [data-chat-app-shell-root]    chat conversation shell
+ *  - [data-chat-app-shell-center]  centered conversation column
+ *  - #app-sidebar                   app navigation sidebar wrapper
+ *  - [data-composer-core]           composer root
+ *  - #messages                      message column
+ */
+@layer app {
+  [data-ui~='app.shell'] {
+    /* Surfaces */
+    --chatgpt-chat-bg: var(--background);
+    --chatgpt-chat-subtle: var(--background-subtle);
+    --chatgpt-sidebar-bg: var(--sidebar);
+    --chatgpt-composer: var(--composer-surface);
+    --chatgpt-code-bg: var(--code-block);
+
+    /* Derived fills (light): quiet hover and selected rows */
+    --chatgpt-sidebar-hover: color-mix(in srgb, var(--sidebar-foreground) 6%, transparent);
+    --chatgpt-sidebar-active: color-mix(in srgb, var(--sidebar-foreground) 12%, transparent);
+    --chatgpt-row-hover: color-mix(in srgb, var(--foreground) 5%, transparent);
+    --chatgpt-user-bubble: color-mix(in srgb, var(--secondary) 96%, var(--foreground) 6%);
+
+    /* Type and measure */
+    --chatgpt-font-body: var(--font-family);
+    --chatgpt-body-size: 15px;
+    --chatgpt-body-leading: 1.7;
+    --chatgpt-column-width: 768px;
+    --chatgpt-row-height: 36px;
+  }
+
+  .dark [data-ui~='app.shell'] {
+    /* Dark: the sidebar sits a shade below the main surface; hover and active
+       rows use a slightly stronger neutral lift so they stay distinguishable. */
+    --chatgpt-sidebar-bg: color-mix(in srgb, var(--sidebar) 100%, var(--background) 2%);
+    --chatgpt-sidebar-hover: color-mix(in srgb, var(--sidebar-foreground) 8%, transparent);
+    --chatgpt-sidebar-active: color-mix(in srgb, var(--sidebar-foreground) 14%, transparent);
+    --chatgpt-row-hover: color-mix(in srgb, var(--foreground) 8%, transparent);
+    --chatgpt-user-bubble: var(--chat-user);
+  }
+
+  /* ---- Chat column ---- */
+  [data-chat-app-shell-root] {
+    background-color: var(--chatgpt-chat-bg);
+  }
+
+  [data-chat-app-shell-root] #messages,
+  [data-chat-app-shell-root] #messages .markdown {
+    font-family: var(--chatgpt-font-body);
+    font-size: var(--chatgpt-body-size);
+    line-height: var(--chatgpt-body-leading);
+  }
+
+  /* Readable centered column, matching a max-w-3xl measure. */
+  [data-chat-app-shell-center] #messages > div {
+    width: 100%;
+    max-width: var(--chatgpt-column-width);
+    margin-inline: auto;
+  }
+
+  /* User bubble: a rounded block. The assistant message keeps the open well
+     with no bubble background. */
+  [data-chat-app-shell-root] .message-user .message-content-container {
+    border-radius: 18px;
+    background-color: var(--chatgpt-user-bubble);
+  }
+
+  [data-chat-app-shell-root] .message-assistant .message-content-container {
+    background-color: transparent;
+    border-radius: 0;
+  }
+
+  /* Code blocks: one consistent shared radius. */
+  [data-chat-app-shell-root] .markdown pre,
+  [data-chat-app-shell-root] .markdown [data-streamdown='code-block'] {
+    border-radius: var(--radius-md);
+  }
+
+  /* ---- Composer bottom fade ----
+     A non-interactive gradient behind the composer that melts the conversation
+     surface into the input. Backgrounds never capture pointer events, so the
+     editor and its controls stay fully reachable. */
+  [data-chat-app-shell-center] [data-composer-core] {
+    background: linear-gradient(
+      to top,
+      var(--chatgpt-composer) 0%,
+      var(--chatgpt-composer) 55%,
+      transparent 100%
+    );
+  }
+
+  /* ---- Sidebar navigation rows ---- */
+  #app-sidebar .shell-navigation {
+    background-color: var(--chatgpt-sidebar-bg);
+  }
+
+  #app-sidebar .shell-navigation-item {
+    min-height: var(--chatgpt-row-height);
+  }
+
+  #app-sidebar .shell-navigation-item[data-active='true'] {
+    background-color: var(--chatgpt-sidebar-active);
+  }
+
+  #app-sidebar .shell-navigation-item:where(:hover):not([aria-disabled='true']):not(:disabled) {
+    background-color: var(--chatgpt-sidebar-hover);
+  }
+
+  /* ---- Message enter motion ----
+     Fade and a short upward settle (no more than 8px) for newly arrived rows.
+     The existing menubar reveal on hover / focus-within is preserved unchanged. */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-chat-app-shell-root] #messages .message {
+      animation: chatgpt-message-enter 200ms ease-out;
+    }
+  }
+
+  @keyframes chatgpt-message-enter {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-chat-app-shell-root] #messages .message {
+      animation: none;
+    }
+  }
+}

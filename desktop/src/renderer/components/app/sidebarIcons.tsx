@@ -12,6 +12,7 @@ import {
   Icon,
   Languages,
   LayoutGrid,
+  ListChecks,
   MessageSquare,
   MessagesSquare,
   MousePointerClick,
@@ -49,7 +50,8 @@ export const SIDEBAR_ICON_COMPONENTS = {
   api_gateway: ({ size, ...props }: LucideProps) => (
     <GatewayIcon {...props} width={size} height={size} viewBox="0 0 640 640" />
   ),
-  usage: ChartColumn
+  usage: ChartColumn,
+  task_workbench: ListChecks
 } satisfies Record<SidebarAppId, SidebarIconComponent>
 
 const RESOURCE_ICON_COMPONENTS = {

@@ -69,7 +69,8 @@ const APP_ICON_SOURCES: Record<SidebarAppId, string> = {
   code_tools: codeToolsIcon,
   notes: notesIcon,
   api_gateway: apiGatewayIcon,
-  usage: usageIcon
+  usage: usageIcon,
+  task_workbench: usageIcon
 }
 
 function useLabelOverflow(text: string) {

@@ -51,6 +51,7 @@ import type { ShortcutEventSchemas } from './shortcut'
 import { skillRequestSchemas } from './skill'
 import { type SystemEventSchemas, systemRequestSchemas } from './system'
 import { type TabEventSchemas, tabRequestSchemas } from './tab'
+import { taskWorkbenchRequestSchemas } from './taskWorkbench'
 import { terminalRequestSchemas } from './terminal'
 import { toolResultRequestSchemas } from './toolResult'
 import { traceRequestSchemas } from './trace'
@@ -120,6 +121,7 @@ export const ipcRequestSchemas = {
   ...selectionRequestSchemas,
   ...skillRequestSchemas,
   ...systemRequestSchemas,
+  ...taskWorkbenchRequestSchemas,
   ...terminalRequestSchemas,
   ...tabRequestSchemas,
   ...translateRequestSchemas,

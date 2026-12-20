@@ -17,6 +17,7 @@
 @import './animation.css' layer(app);
 @import './richtext.css' layer(app);
 @import './responsive.css' layer(app);
+@import './chatgpt-theme.css' layer(app);
 
 @layer base {
   @layer base {
