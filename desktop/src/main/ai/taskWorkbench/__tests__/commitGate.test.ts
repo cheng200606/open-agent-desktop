@@ -5,6 +5,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  cleanupInterruptedCommit,
   commitApprovedWrite,
   createApprovalRequest,
   hashContent,
@@ -71,6 +72,28 @@ function baseInput(): CommitApprovedInput {
 }
 
 describe('approval-bound atomic commit', () => {
+  it('retains an edited temporary file and ignores unrelated copies on restart', () => {
+    const input = baseInput()
+    const sibling = path.join(targetRoot, '.report.md.999.abcdefabcdef.tmp')
+    fs.writeFileSync(sibling, CANDIDATE)
+    const onTempCreated = vi.fn<NonNullable<CommitApprovedInput['onTempCreated']>>()
+    const result = commitApprovedWrite({ ...input, onTempCreated })
+    expect(result.ok).toBe(true)
+    const [temp] = onTempCreated.mock.calls[0]
+    const file = path.join(targetRoot, `.report.md.${temp.suffix}.tmp`)
+    fs.renameSync(path.join(targetRoot, 'report.md'), file)
+    const cleanup = () => cleanupInterruptedCommit(targetRoot, 'report.md', input.approval.candidateHash, temp)
+    fs.writeFileSync(file, 'external change')
+    expect(cleanup).toThrow('changed')
+    expect(fs.readFileSync(file, 'utf8')).toBe('external change')
+    fs.writeFileSync(file, CANDIDATE)
+    cleanup()
+    expect(fs.readdirSync(targetRoot)).toEqual([path.basename(sibling)])
+    fs.renameSync(sibling, file)
+    expect(cleanup).toThrow('changed')
+    expect(fs.readFileSync(file, 'utf8')).toBe(CANDIDATE)
+  })
+
   it('writes a new report atomically, reads it back and leaves no temp files', () => {
     const input = baseInput()
     const result = commitApprovedWrite(input)
@@ -279,6 +302,22 @@ describe('approval-bound atomic commit', () => {
         baseHash: null
       }).outcome
     ).toBe('manual_check')
+  })
+
+  it('requires file identity to prove an identical-content replacement after a crash', () => {
+    const input=baseInput()
+    const target=path.join(targetRoot,'report.md')
+    const baseline=path.join(targetRoot,'old.md')
+    fs.writeFileSync(baseline,CANDIDATE)
+    const onTempCreated=vi.fn<NonNullable<CommitApprovedInput['onTempCreated']>>()
+    expect(commitApprovedWrite({...input,onTempCreated}).ok).toBe(true)
+    const [temp]=onTempCreated.mock.calls[0]
+    const intent={targetRoot,targetPath:'report.md',candidateHash:hashContent(CANDIDATE),baseHash:hashContent(CANDIDATE)}
+    expect(reconcileCommitOnRestart(intent).outcome).toBe('manual_check')
+    expect(reconcileCommitOnRestart({...intent,temp}).outcome).toBe('committed')
+    fs.renameSync(target,path.join(targetRoot,`.report.md.${temp.suffix}.tmp`))
+    fs.renameSync(baseline,target)
+    expect(reconcileCommitOnRestart({...intent,temp}).outcome).toBe('not_committed')
   })
 
   it('reports not_committed when the baseline is unchanged and manual_check on unrelated target content', () => {

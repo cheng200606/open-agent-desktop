@@ -178,7 +178,36 @@ export function precheckCommit(context: CommitCheckContext): CommitPrecheck {
 
 export type CommitFaultPoint = 'temp_write_enospc' | 'before_rename' | 'after_rename'
 
+export interface CommitTemp {
+  readonly suffix: string
+  readonly identity: string
+}
+
+function fileIdentity(stat: fs.BigIntStats): string {
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
+}
+
+function resolveCommitTemp(root:string,target:string,temp:CommitTemp):string {
+  if (!/^\d+\.[a-f0-9]{12}$/.test(temp.suffix) || path.relative(root, fs.realpathSync.native(root)) !== '') {
+    throw new Error('Invalid temporary file or changed workspace')
+  }
+  const relative = path.join(path.dirname(target), `.${path.basename(target)}.${temp.suffix}.tmp`)
+  return resolveWorkspacePath(root, relative)
+}
+
+/** Remove only the file opened for this approval, never a directory-wide name match. */
+export function cleanupInterruptedCommit(root: string, target: string, hash: string, temp: CommitTemp): void {
+  const file = resolveCommitTemp(root,target,temp)
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
+  if (!stat) return
+  if (!stat.isFile() || stat.nlink !== 1n || fileIdentity(stat) !== temp.identity || sha256File(file) !== hash) {
+    throw new Error('Interrupted temporary file changed')
+  }
+  fs.unlinkSync(file)
+}
+
 export interface CommitApprovedInput extends CommitCheckContext {
+  readonly onTempCreated?: (temp: CommitTemp) => void
   /** Set of approval ids already consumed; mutated before a temporary file is opened. */
   readonly usedApprovalIds: Set<string>
   readonly faults?: ReadonlySet<CommitFaultPoint>
@@ -223,8 +252,8 @@ export function commitApprovedWrite(input: CommitApprovedInput): CommitOutcome {
     return fail('write_failed', `Target directory does not exist: ${targetDir}`)
   }
 
-  const token = crypto.randomBytes(6).toString('hex')
-  const tempPath = path.join(targetDir, `.${path.basename(precheck.resolvedTarget)}.${process.pid}.${token}.tmp`)
+  const suffix = `${process.pid}.${crypto.randomBytes(6).toString('hex')}`
+  const tempPath = path.join(targetDir, `.${path.basename(precheck.resolvedTarget)}.${suffix}.tmp`)
   const contentBuffer = Buffer.from(input.candidateContent, 'utf8')
 
   // Consume the approval before touching the filesystem so a crash cannot allow replay.
@@ -236,6 +265,7 @@ export function commitApprovedWrite(input: CommitApprovedInput): CommitOutcome {
     const fd = fs.openSync(tempPath, 'wx', 0o600)
     tempCreated = true
     try {
+      input.onTempCreated?.({ suffix, identity: fileIdentity(fs.fstatSync(fd, { bigint: true })) })
       if (input.faults?.has('temp_write_enospc')) {
         throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
       }
@@ -302,10 +332,26 @@ export function reconcileCommitOnRestart(input: {
   targetPath: string
   candidateHash: string
   baseHash: string | null
+  temp?: CommitTemp
 }): { outcome: ReconcileOutcome; detail: string } {
   let target: ReturnType<typeof existingTargetHash>
   try {
-    target = existingTargetHash(resolveWorkspacePath(input.targetRoot, input.targetPath))
+    const destination=resolveWorkspacePath(input.targetRoot, input.targetPath)
+    target = existingTargetHash(destination)
+    // Equal hashes alone cannot show whether the atomic rename happened.
+    if (target.exists && target.sha256 === input.candidateHash && input.baseHash === input.candidateHash) {
+      if (input.temp) {
+        const tempPath=resolveCommitTemp(input.targetRoot,input.targetPath,input.temp)
+        const stat=fs.lstatSync(tempPath,{bigint:true,throwIfNoEntry:false})
+        if (stat && stat.isFile() && fileIdentity(stat)===input.temp.identity) {
+          return {outcome:'not_committed',detail:'Approved temporary file has not been renamed'}
+        }
+        if (!stat && fileIdentity(fs.lstatSync(destination,{bigint:true}))===input.temp.identity) {
+          return {outcome:'committed',detail:'Target identity and content match the approved replacement'}
+        }
+      }
+      return {outcome:'manual_check',detail:'Identical content without proof of replacement'}
+    }
   } catch (error) {
     return { outcome: 'manual_check', detail: (error as Error).message }
   }

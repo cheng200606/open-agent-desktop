@@ -3,7 +3,7 @@ import { FolderOpen, ScanSearch, Settings2, Boxes } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { Button } from '@cherrystudio/ui'
+import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
 import { isTerminalTaskState } from '@shared/ai/taskWorkbench'
 import type { TaskCreateRequest, TaskDecisionRequest, TaskRecord, TaskStopRequest } from '@shared/ai/taskWorkbench'
@@ -18,6 +18,7 @@ import { toTaskHistoryItem, type TaskHistoryItem } from './TaskHistoryList'
 import { TaskWorkbenchHermesSettings } from './TaskWorkbenchHermesSettings'
 import { TaskWorkbenchPanel } from './TaskWorkbenchPanel'
 import { useTaskWorkbench } from './useTaskWorkbench'
+import { WorkspaceMemoryDialog } from './WorkspaceMemoryDialog'
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
@@ -41,6 +42,12 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
   const [targetRoot, setTargetRoot] = useState<string>()
   const [configure, setConfigure] = useState(!sessionId)
   const [scanning, setScanning] = useState(false)
+  const [expectedInputHashes, setExpectedInputHashes] = useState<string[]>()
+  const [recovery, setRecovery] = useState<{
+    root: string
+    files: { name: string; before: string; current: string | null }[]
+  }>()
+  const insertTemplateRef = useRef<((text: string) => void) | null>(null)
   const scanVersion = useRef(0)
   const [lastRequest, setLastRequest] = useState<TaskCreateRequest>()
   const [info, setInfo] = useState<TaskWorkbenchInfo | null>(null)
@@ -126,6 +133,7 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
 
   const scanDirectory = useCallback(async (dir: string) => {
     const version = ++scanVersion.current
+    setExpectedInputHashes(undefined)
     setError(null)
     setInputNames([])
     setScanning(true)
@@ -166,6 +174,7 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
         ...request,
         sourceDir: sourceDir.trim(),
         inputNames,
+        ...(expectedInputHashes && { expectedInputHashes }),
         background: true
       })
       setLastRequest(request)
@@ -231,6 +240,19 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
     setError(null)
     reset({})
   }, [locked, reset])
+
+  const inspectInterruption = async () => {
+    if (locked || !task || task.state !== 'interrupted') return
+    setBusy(true)
+    setError(null)
+    try {
+      setRecovery(await ipcApi.request('task_workbench.inspect_interruption', { taskId: task.id }))
+    } catch {
+      setError(t('task_workbench.unavailable'))
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const openArtifact = async (taskId: string) => {
     setError(null)
@@ -343,6 +365,7 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
               setScanning(false)
               setError(null)
               setSourceDir(event.target.value)
+              setExpectedInputHashes(undefined)
               setInputNames([])
             }}
           />
@@ -365,7 +388,66 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
             <ScanSearch className="size-4" />
             {scanning ? t('common.loading') : '扫描目录'}
           </Button>
+          {inputNames.length > 0 && info?.featureFlagEnabled && (
+            <WorkspaceMemoryDialog
+              key={sourceDir}
+              directory={sourceDir.trim()}
+              onInsert={locked || disabled ? undefined : (text) => insertTemplateRef.current?.(text)}
+            />
+          )}
+          {task?.state === 'interrupted' && !disabled && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={locked || scanning}
+              onClick={() => void inspectInterruption()}>
+              {t('task_workbench.recheck_inputs')}
+            </Button>
+          )}
         </div>
+        {recovery && (
+          <Dialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setRecovery(undefined)
+            }}>
+            <DialogContent size="lg">
+              <DialogHeader>
+                <DialogTitle>{t('task_workbench.recheck_inputs')}</DialogTitle>
+                <DialogDescription>{t('task_workbench.retry_notice')}</DialogDescription>
+              </DialogHeader>
+              <code className="break-all text-xs">{recovery.root}</code>
+              <ul className="max-h-64 overflow-auto text-sm">
+                {recovery.files.map((file) => (
+                  <li key={file.name} className="flex flex-wrap justify-between gap-2 border-b border-border py-2">
+                    <span className="break-all">{file.name}</span>
+                    <code className="text-xs" title={file.before + ' → ' + (file.current ?? '∅')}>
+                      {file.before.slice(0, 12)} {file.before === file.current ? '=' : '→'}{' '}
+                      {file.current?.slice(0, 12) ?? '∅'}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setRecovery(undefined)}>
+                  {t('common.cancel')}
+                </Button>
+                <Button
+                  disabled={locked || recovery.files.some((file) => !file.current)}
+                  onClick={() => {
+                    scanVersion.current++
+                    setSourceDir(recovery.root)
+                    setInputNames(recovery.files.map((file) => file.name))
+                    setExpectedInputHashes(recovery.files.map((file) => file.current!))
+                    setRecovery(undefined)
+                    handleNewTask()
+                  }}>
+                  {t('common.confirm')}
+                </Button>
+              </div>
+            </DialogContent>
+          </Dialog>
+        )}
         <p
           className="flex max-h-16 flex-wrap items-center gap-1 overflow-auto text-xs break-all text-muted-foreground"
           aria-live="polite"
@@ -402,6 +484,7 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
 
       <TaskWorkbenchPanel
         controller={controller}
+        insertTemplateRef={insertTemplateRef}
         sessionId={sessionId ?? 'local-session'}
         targetRoot={targetRoot}
         taskPrompt={lastRequest?.requestId === task?.requestId ? lastRequest?.prompt : undefined}

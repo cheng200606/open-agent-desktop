@@ -16,6 +16,7 @@ import {
 import { hashContent } from '../commitGate'
 import { TaskEventStore } from '../taskEventStore'
 import {
+  inspectInterruptedTask,
   verifiedArtifactPath,
   TaskWorkbenchError,
   TaskWorkbenchOrchestrator,
@@ -73,6 +74,7 @@ function createFake(steps: TurnStep[] = []) {
 }
 
 interface SetupOptions {
+  prepareTemplate?: TaskWorkbenchOptions['prepareTemplate']
   probe?: boolean
   synthetic?: boolean
   capabilities?: TaskWorkbenchOptions['executorCapabilities']
@@ -110,6 +112,7 @@ function setup(steps: TurnStep[] = [], options: SetupOptions = {}) {
     bridge,
     stagingParent,
     syntheticTransport: options.synthetic ?? true,
+    prepareTemplate: options.prepareTemplate,
     ...(options.capabilities ? { executorCapabilities: options.capabilities } : {}),
     ...(options.cleanupWorkspace ? { cleanupWorkspace: options.cleanupWorkspace } : {}),
     env: options.env ?? {}
@@ -227,6 +230,18 @@ describe('TaskWorkbenchOrchestrator lifecycle', () => {
     expect(cleanupRoot).toBe(path.join(ctx.stagingParent, `staging-${task.id}`))
     // The blocked directory remains isolated under staging; the committed artifact is unaffected.
     expect(fs.existsSync(path.join(ctx.stagingParent, `staging-${task.id}`))).toBe(true)
+    const pending = await ctx.orchestrator.startTask(ctx.input({ requestId: 'pending' }))
+    const unrelated = path.join(ctx.stagingParent, 'staging-unrelated')
+    fs.mkdirSync(unrelated)
+    const fresh = new TaskWorkbenchOrchestrator({
+      store: ctx.store,
+      bridge: ctx.bridge,
+      stagingParent: ctx.stagingParent
+    })
+    await fresh.reconcileAfterRestart()
+    expect(fs.existsSync(cleanupRoot!)).toBe(false)
+    expect(fs.existsSync(unrelated)).toBe(true)
+    expect(fs.existsSync(path.join(ctx.stagingParent, `staging-${pending.id}`))).toBe(true)
   })
 
   it('opens only committed, unchanged artifacts under the original destination after restart', async () => {
@@ -337,6 +352,26 @@ describe('TaskWorkbenchOrchestrator validation', () => {
 })
 
 describe('TaskWorkbenchOrchestrator approval and commit gate', () => {
+  it.each(['approve', 'reject', 'conflict', 'cancel'])(
+    'captures a template only after verified success (%s)',
+    async (action) => {
+      let saved = 0
+      const ctx = setup([], {
+        prepareTemplate: () => () => {
+          saved++
+        }
+      })
+      const task = await ctx.orchestrator.startTask(ctx.input())
+      expect(saved).toBe(0)
+      if (action === 'conflict') fs.writeFileSync(path.join(ctx.targetRoot, 'report.md'), 'external edit')
+      if (action === 'reject') await ctx.orchestrator.reject(task.id, decisionFor(task))
+      else if (action === 'cancel')
+        await ctx.orchestrator.stop(task.id, { taskId: task.id, expectedRevision: task.revision })
+      else await ctx.orchestrator.approve(task.id, decisionFor(task))
+      expect(saved).toBe(action === 'approve' ? 1 : 0)
+    }
+  )
+
   it('rejecting clears the approval card and leaves the target untouched', async () => {
     const ctx = setup()
     const task = await ctx.orchestrator.startTask(ctx.input())
@@ -617,19 +652,22 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
     expect(result.state).toBe('succeeded')
     expect(verifiedArtifactPath(ctx.store, task.id)).toBe(path.join(ctx.targetRoot, 'report.md'))
     expect(ctx.store.getApprovalContext(task.id)).toBeUndefined()
+    expect(fs.readdirSync(ctx.stagingParent)).toEqual([])
   })
 
   it('marks tasks left mid-run after restart as interrupted', async () => {
     const ctx = setup()
+    const workspaceId = hashContent(fs.realpathSync.native(ctx.sourceDir))
     const { task } = ctx.store.createTask({
       id: 'task-left-running',
       requestId: 'req-running',
       sessionId: 'session-record-1',
-      workspaceId: 'workspace-1',
+      workspaceId,
       runtime: 'hermes',
       model: 'deepseek-v4.1-flash',
       prompt: 'paused mid run'
     })
+    ctx.store.saveTargetRoot(task.id, ctx.sourceDir)
     appendRaw(ctx.store, task.id, [
       {
         seq: 1,
@@ -637,20 +675,43 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
         payload: {
           requestId: 'req-running',
           sessionId: 'session-record-1',
-          workspaceId: 'workspace-1',
+          workspaceId,
           runtime: 'hermes',
           model: 'deepseek-v4.1-flash',
-          inputHashes: []
+          inputHashes: [
+            { name: 'a.md', sha256: hashContent(SOURCE_A) },
+            { name: 'b.md', sha256: hashContent(SOURCE_B) }
+          ]
         }
       },
       { seq: 2, type: 'state.changed', payload: { from: 'queued', to: 'preparing' } },
       { seq: 3, type: 'state.changed', payload: { from: 'preparing', to: 'running' } }
     ])
+    expect(() => inspectInterruptedTask(ctx.store, task.id)).toThrow()
     const reconciled = await ctx.orchestrator.reconcileAfterRestart()
     const interrupted = reconciled.find((item) => item.id === task.id)!
     expect(interrupted.state).toBe('interrupted')
     expect(interrupted.pendingApproval).toBeUndefined()
+    fs.writeFileSync(path.join(ctx.sourceDir, 'a.md'), 'edited')
+    fs.unlinkSync(path.join(ctx.sourceDir, 'b.md'))
+    fs.writeFileSync(path.join(ctx.sourceDir, 'new.md'), 'not selected')
+    expect(inspectInterruptedTask(ctx.store, task.id).files).toEqual([
+      { name: 'a.md', before: hashContent(SOURCE_A), current: hashContent('edited') },
+      { name: 'b.md', before: hashContent(SOURCE_B), current: null }
+    ])
+    ctx.store.saveTargetRoot(task.id, ctx.targetRoot)
+    expect(() => inspectInterruptedTask(ctx.store, task.id)).toThrow()
     expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
+  })
+
+  it('does not open a session when reviewed inputs change before resubmission', async () => {
+    const ctx = setup()
+    const result = await ctx.orchestrator.startTask({
+      ...ctx.input(),
+      expectedInputHashes: [hashContent('old'), hashContent(SOURCE_B)]
+    })
+    expect(result.error?.code).toBe('input_changed')
+    expect(ctx.fake.started).toHaveLength(0)
   })
 
   it('reissues and revalidates a pending approval after restart, invalidating the old approval', async () => {

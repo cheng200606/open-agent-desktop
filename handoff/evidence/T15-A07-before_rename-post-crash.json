@@ -1,32 +1,29 @@
 {
-  "taskId": "9b8a5a75-61a3-4298-a629-1094ac682485",
-  "workspace": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\oad-a07-before_rename-viv1Rq",
-  "observedAtMs": 1797836833208,
+  "taskId": "cf56f516-8073-47bf-9cc9-d616d4cdc3ee",
+  "observedAtMs": 1797845159360,
   "markerStat": {
-    "birthtimeMs": 1797836833208.0542,
-    "mtimeMs": 1797836833209.0542
+    "birthtimeMs": 1797845159360.667,
+    "mtimeMs": 1797845159360.667
   },
   "phase": "before_rename",
   "code": 93,
-  "pid": 14872,
+  "pid": 53804,
   "processType": "browser",
-  "execPath": "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\desktop\\node_modules\\.pnpm\\electron@45.8.2_supports-color@8.1.1\\node_modules\\electron\\dist\\electron.exe",
   "termination": "process.abort",
   "reportExists": false,
   "reportContent": null,
   "files": [
-    ".report.md.14872.593fbd53fdb9.tmp",
+    ".report.md.53804.8020ed2c1a52.tmp",
     "a.md",
     "b.md"
   ],
   "crashedPidAlive": false,
-  "electronProcessesAfterExit": [],
   "reportExistsAfterExit": false,
   "reportStatAfterExit": null,
   "reportContentAfterExit": null,
   "filesAfterExit": [
     ".a07-before_rename.json",
-    ".report.md.14872.593fbd53fdb9.tmp",
+    ".report.md.53804.8020ed2c1a52.tmp",
     "a.md",
     "b.md"
   ]

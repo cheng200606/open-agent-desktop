@@ -4,7 +4,7 @@
 
 口径：**回放**＝进程内确定性替身（`CS_TASK_WORKBENCH_REPLAY=1`）；**模拟**＝单元/组件测试中的故障替身；**真实**＝真实 Electron + 真实 WSL Hermes + 实际模型网关。本地使用 Qwen（`http://127.0.0.1:18541/v1`，`qwen2.5-7b`）；外部 WorkBuddy 已获用户明确授权，使用 `http://127.0.0.1:8787/v1` 与 `deepseek-v4.1-flash`，真实通过项见 T15。
 
-**最新增量验证**：A06 真实停止/强杀矩阵 2 passed（55.13s），四个场景均无残留进程或意外提交，证据见 `handoff/evidence/T15-A06-process.json`。T17 主进程聚焦 40 passed / 9 个条件项跳过、真实 WSL 隔离 5 passed、真实 JS 插件 + Hermes + WorkBuddy 4 passed（39.60s）；WorkBuddy 真实 Electron 连续三轮 1 passed（1.2m，严格证据模式），真实重启重批 1 passed（51.1s）。全量 `pnpm lint` 0 errors / 0 warnings，`typecheck:node` / `typecheck:web` / `typecheck:e2e`、`electron-vite build` 和 `docs:check` 均 exit 0。截图已逐张读取核对，详见 `handoff/status/T15.md`、`T17.md`。
+**最新增量验证**见 [v0.1 后续开发](PROGRESS-v0.2.md)。398 项聚焦测试、4 项真实 WSL/Hermes 集成、2 项真实进程控制、9 项 Electron 插件与回放场景分别通过。真实 WorkBuddy 另跑三轮任务、插件停用专项及重启重批。
 
 | ID | 状态 | 实测结果 | 证据 / 剩余缺口 |
 |---|---|---|---|
@@ -14,13 +14,13 @@
 | A03 | 通过（B 方案 WSL + bwrap） | 7 项 bwrap 探针全部通过；独立测试验证孤儿进程树被 kill、陈旧目录清理；宿主提交门覆盖越界路径、符号链接/junction、目标并发变化、旧批准重放。**方案 A（低权限 Windows 用户 + ACL + Job Object）未落地亦未宣称通过**。 | `wslHermesSandbox.ts`、`wslHermesTransport.manual.test.ts`、`commitGate.test.ts`、`handoff/status/T13.md` |
 | A04 | 通过（真实 Electron + 真实 Hermes） | 真实窗口配置/测试连接/保存后：第一轮拒绝 `rejected` 且无 `report.md`；第二轮批准 `succeeded`，报告逐字符合黄金三行（忽略尾换行），输入不变，历史两条可回看；焦点/审批单测保留。 | `taskWorkbench.real.test.ts`、`handoff/status/T14.md`、`T14-real-approval.png`、`T14-real-succeeded.png` |
 | A05 | 通过（合成夹具 + 单测） | 校验器 28 项覆盖漏行、重复、来源错、已完成项、无来源、多复选框、乱序、空报告、额外文件、输入变化、中文文件名等；编排器覆盖最多一次自动修正与失败不提交。 | `reportValidator.test.ts`、`taskWorkbenchService.test.ts`、`fixtures/reportValidator/*` |
-| A06 | 通过（真实 WSL/Hermes + WorkBuddy） | 建会中、工具执行中、待审批停止均为 `cancelled`，停止耗时分别 21ms / 529ms / 21ms；停止后审批数不增加、无提交或迟到事件、无残留进程。真实强杀 3 个受控进程后分类为 `failed/process_exited`，报告未写入，输入不变。 | `taskWorkbench.process.manual.test.ts`（2 passed，55.13s）、`handoff/evidence/T15-A06-process.json` |
-| A07 | 部分（真实重启 + 单测） | 真实 Electron 关闭后同 profile 重启：未决写入重新对账，生成新 `approvalId` 并显示「旧批准已失效」提示，重新批准后写入并校验成功。提交中/替换后崩溃恢复与重复恢复不重写仍为提交门单测。 | `taskWorkbench.restart.real.test.ts`、`T14-restart-reapproval.png`、`T14-restart-succeeded.png`、`commitGate.test.ts` |
+| A06 | 通过（真实 WSL/Hermes + WorkBuddy） | 建会、工具执行和待审批停止均为 cancelled，耗时 10 / 549 / 8 ms。强杀 3 个受控进程后为 failed/process_exited。均无意外写入或残留。 | taskWorkbench.process.manual.test.ts，2 passed / 50.10s，[证据](evidence/T15-A06-process.json) |
+| A07 | 通过（真实进程崩溃 + 真实 Hermes 重批） | 真实 Electron 在 4 个提交点 abort，重启对账，已落盘的二次重启不重写。外部编辑保留并要求人工核对。崩溃注入使用合成执行器。WorkBuddy 真实重启另测旧审批失效和重新批准。 | taskWorkbench.commitCrash.real.test.ts、taskWorkbench.restart.real.test.ts、[重批](evidence/T25-wb-restart-reapproval.png) |
 | A08 | 通过（提交门单测 + 真实换批准） | 候选/输入/目标变化、已有目标出现、旧批准重放、双击、磁盘满、临时文件残留等单测通过；真实重启后旧 `approvalId` 被新 revision 替换，无法直接沿用。 | `commitGate.test.ts`、`taskWorkbench.restart.real.test.ts` |
 | A09 | 通过（真实 stdio + 桌面聊天工具链） | 已注册可导入的真实 stdio server；真实 Electron 完成导入、信任、连接、工具发现、固定标记调用与停用，主进程测试另覆盖非法参数/越权拒绝、断线重连和日志脱敏。模型请求由本地脚本服务驱动，应用执行真实子进程工具；不代表已把第三方插件直接暴露给 Hermes 沙箱。 | `readonlyMcpStdio.test.ts`、`tests/e2e/smoke/readonlyMcp.test.ts`（本轮 1 passed）、`desktop/scripts/readonlyMcp/` |
 | A10 | 通过（真实本地与 WorkBuddy） | 真实 Electron + Hermes：本地 Qwen 的拒绝/批准/校验/历史/重启重批/开关只读通过；WorkBuddy 连续三轮（拒绝、批准、已有报告再批准）与真实重启重批也通过。三轮和证据前缀均可重复执行。 | `taskWorkbench.real.test.ts`、`taskWorkbench.restart.real.test.ts`、`taskWorkbench.disabled.test.ts`、`handoff/status/T14.md`、`T15.md` |
 
-**放行结论（2026-12-21 最新）：** T12–T15 的真实 Hermes 文件任务闭环已在 **本地 Qwen 与 WorkBuddy 云端模型** 下通过；WorkBuddy 连续三轮和真实重启重批证据见 `handoff/status/T15.md`。真实目录入口仅在 Hermes 检测、WSL 就绪与隔离探针全部通过时开放；`CS_TASK_WORKBENCH=0` 回到原聊天并保留只读历史。A09 只读 MCP stdio 与桌面聊天调用链已通过；T17 的显式只读任务插件已经真实 WSL/Hermes 调用验收。A06 的真实停止/强杀矩阵已通过；A07 的提交中崩溃恢复、A11 的完整插件进程/视觉/性能矩阵及 T19–T21 完整视觉性能走查仍有余项。因此当前可交付更新的内部 v0.1，不得宣称已完成全部规划或正式发布。完整范围见 `handoff/RELEASE-v0.1.md`。
+**放行结论**：仅限内部隔离测试。A06 和 A07 通过，A11 已有真实 GUI 插件停用、短时并发、五主题明暗与窄窗证据。多小时压力、全局视觉、独立部署和发布合规未完成。保留 [v0.1 历史说明](RELEASE-v0.1.md)，当前状态以[增量验收](PROGRESS-v0.2.md)为准。
 
 ### P1 任务状态（2026-12-21）
 

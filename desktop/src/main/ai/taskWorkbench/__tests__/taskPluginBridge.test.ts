@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
@@ -159,6 +160,7 @@ describe.skipIf(!available)('task plugin MCP bridge', () => {
     expect(denied.status).toBe(404)
 
     await runtime.setEnabled('bridge-js', false)
+    expect((await guest.request('tools/list')).result.tools).toEqual([])
     const revoked = await guest.request('tools/call', {
       name: 'openagent_bridge_js_sum',
       arguments: { a: 1, b: 2 }
@@ -169,6 +171,68 @@ describe.skipIf(!available)('task plugin MCP bridge', () => {
     const offline = await guest.request('tools/list')
     expect(offline.error).toMatchObject({ code: -32603, message: 'plugin_bridge_unavailable' })
   }, 30_000)
+
+  it(
+    'keeps other callers responsive during a blocked call and closes the listener on cancellation',
+    async () => {
+      const controller = new AbortController()
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const runtime = {
+        listTaskTools: async () => [
+          { name: 'echo', pluginId: 'fixture', toolName: 'echo', description: 'Echo', inputSchema: { type: 'object' } }
+        ],
+        async invokeTaskTool(_name: string, input: unknown) {
+          if ((input as { id: number }).id === -1) {
+            started.resolve()
+            await release.promise
+          }
+          return { ok: true, result: input }
+        }
+      }
+      const bridge = (await startTaskPluginBridge({
+        runtime,
+        pythonPath: PYTHON,
+        listenHost: '127.0.0.1',
+        signal: controller.signal
+      }))!
+      bridges.push(bridge)
+      const call = async (id: number) => {
+        const response = await fetch(bridge.mcpServer.env[0].value + '/call', {
+          method: 'POST',
+          body: JSON.stringify({ name: 'echo', arguments: { id } }),
+          signal: AbortSignal.timeout(5000)
+        })
+        return response.json()
+      }
+      const pending = call(-1).catch(() => null)
+      try {
+        await started.promise
+        const rounds = process.env.RUN_TASK_PLUGIN_STRESS === '1' ? 1000 : 4
+        for (let i = 0; i < rounds; i++) {
+          if (process.env.RUN_TASK_PLUGIN_STRESS === '1') await delay(100)
+          const ids = Array.from({ length: 6 }, (_, j) => i * 6 + j)
+          expect(await Promise.all(ids.map(call))).toEqual(ids.map((id) => ({ ok: true, result: { id } })))
+        }
+        controller.abort()
+        await expect
+          .poll(
+            async () =>
+              call(42).then(
+                () => true,
+                () => false
+              ),
+            { timeout: 3000 }
+          )
+          .toBe(false)
+      } finally {
+        release.resolve()
+        await pending
+        await Promise.all([bridge.close(), bridge.close()])
+      }
+    },
+    process.env.RUN_TASK_PLUGIN_STRESS === '1' ? 180_000 : 15_000
+  )
 
   it('leaves MCP disabled when no tool has explicitly opted into tasks', async () => {
     const runtime = { listTaskTools: async () => [], invokeTaskTool: async () => ({ ok: false as const }) }

@@ -1,6 +1,6 @@
 # Open Agent Desktop 开发交接
 
-从这里开始。先读[产品与技术方案](DESIGN.md)、[分工与排期](BACKLOG.md)、[验收用例](ACCEPTANCE.md)。本次只做交接规划，新任务均未实施。建议第一个开发 Agent 领取 T00 和 T01。其余 Agent 按依赖领取，不要同时改公共入口。
+先读[九阶段进度与证据](PROGRESS-v0.2.md)、[产品共识](DECISIONS.md)、[验收用例](ACCEPTANCE.md)和[独立化审计](INDEPENDENCE.md)。T00–T22 的历史分工保留在[排期](BACKLOG.md)。真实任务仍依赖另装的 WSL Hermes，下一优先项是可复现的独立部署和 T25 长任务恢复。
 
 ## 可直接用于新会话的任务说明
 

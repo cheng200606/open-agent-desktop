@@ -2,6 +2,8 @@ import fs from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 
+import { safeStorage } from 'electron'
+
 import { application } from '@application'
 import { loggerService } from '@logger'
 import { isTaskWorkbenchEnabled } from '@shared/ai/taskWorkbench'
@@ -24,6 +26,7 @@ import {
   type TaskAcpTransport
 } from '../runtime/acp/taskAcpBridge'
 import { expectedReportLines } from './reportValidator'
+import { TaskEventStore } from './taskEventStore'
 import {
   normalizeGatewayUrl,
   normalizeWslDistro,
@@ -31,8 +34,9 @@ import {
   TaskWorkbenchConfigStore,
   type ResolvedHermesSettings
 } from './taskWorkbenchConfig'
-import { TaskEventStore } from './taskEventStore'
 import { TaskWorkbenchOrchestrator } from './taskWorkbenchService'
+import { prepareReportTemplate } from './workspaceMemory'
+import { findRelayPython, startGatewayRelay } from './wslGatewayRelay'
 import {
   cleanupOrphanedSandboxes,
   detectWslHermes,
@@ -40,7 +44,6 @@ import {
   probeUrlFromWsl,
   runIsolationProbe
 } from './wslHermesSandbox'
-import { findRelayPython, startGatewayRelay } from './wslGatewayRelay'
 import { WslHermesTaskTransport } from './wslHermesTransport'
 
 const logger = loggerService.withContext('TaskWorkbenchRuntime')
@@ -267,7 +270,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
         return {
           detected: true,
           ...(availability.path ? { path: availability.path } : {}),
-          ...(availability.version ?? snapshot?.version
+          ...((availability.version ?? snapshot?.version)
             ? { version: (availability.version ?? snapshot?.version) as string }
             : {})
         }
@@ -362,6 +365,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
         bridge,
         stagingParent: this.stagingParent,
         syntheticTransport: false,
+        prepareTemplate: (directory, prompt) => prepareReportTemplate(this.baseDir, directory, safeStorage, prompt),
         executorCapabilities: {
           confinesToDirectory: true,
           blocksLinks: true,

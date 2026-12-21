@@ -1,0 +1,141 @@
+{
+  "viewport": [
+    {
+      "mode": "wide-light",
+      "width": 1440,
+      "height": 960
+    },
+    {
+      "mode": "narrow-light",
+      "width": 820,
+      "height": 900
+    },
+    {
+      "mode": "narrow-dark",
+      "width": 820,
+      "height": 900
+    }
+  ],
+  "themes": {
+    "aurora-theme": {
+      "frames": {
+        "frames": 60,
+        "fps": 162,
+        "p95Ms": 6.3,
+        "maxMs": 6.3
+      },
+      "renderer": {
+        "Documents": 4,
+        "Frames": 4,
+        "Nodes": 2792,
+        "LayoutCount": 1,
+        "RecalcStyleCount": 3,
+        "JSHeapUsedSize": 50097916
+      },
+      "reviewToggleClickThrough": true
+    },
+    "liquid-glass-theme": {
+      "frames": {
+        "frames": 60,
+        "fps": 162,
+        "p95Ms": 6.3,
+        "maxMs": 6.3
+      },
+      "renderer": {
+        "Documents": 4,
+        "Frames": 4,
+        "Nodes": 2801,
+        "LayoutCount": 0,
+        "RecalcStyleCount": 3,
+        "JSHeapUsedSize": 50377964
+      },
+      "reviewToggleClickThrough": true
+    },
+    "soft-particles-theme": {
+      "frames": {
+        "frames": 60,
+        "fps": 162,
+        "p95Ms": 6.3,
+        "maxMs": 6.3
+      },
+      "renderer": {
+        "Documents": 4,
+        "Frames": 4,
+        "Nodes": 2810,
+        "LayoutCount": 0,
+        "RecalcStyleCount": 1,
+        "JSHeapUsedSize": 50578604
+      },
+      "reviewToggleClickThrough": true
+    },
+    "retro-grain-theme": {
+      "frames": {
+        "frames": 60,
+        "fps": 162,
+        "p95Ms": 6.3,
+        "maxMs": 6.3
+      },
+      "renderer": {
+        "Documents": 4,
+        "Frames": 4,
+        "Nodes": 2819,
+        "LayoutCount": 0,
+        "RecalcStyleCount": 3,
+        "JSHeapUsedSize": 50748172
+      },
+      "reviewToggleClickThrough": true
+    },
+    "scifi-cursor-theme": {
+      "frames": {
+        "frames": 60,
+        "fps": 162,
+        "p95Ms": 6.2,
+        "maxMs": 6.3
+      },
+      "renderer": {
+        "Documents": 4,
+        "Frames": 4,
+        "Nodes": 2828,
+        "LayoutCount": 0,
+        "RecalcStyleCount": 1,
+        "JSHeapUsedSize": 50872604
+      },
+      "reviewToggleClickThrough": true
+    }
+  },
+  "multiTheme": {
+    "enabled": [
+      "aurora-theme",
+      "liquid-glass-theme",
+      "soft-particles-theme",
+      "retro-grain-theme",
+      "scifi-cursor-theme"
+    ],
+    "renderedOverlays": 1,
+    "activePlugin": "retro-grain-theme"
+  },
+  "renderer": {
+    "baselineLight": {
+      "Documents": 3,
+      "Frames": 2,
+      "Nodes": 2818,
+      "LayoutCount": 0,
+      "RecalcStyleCount": 2,
+      "JSHeapUsedSize": 49337944
+    },
+    "afterDisable": {
+      "Documents": 4,
+      "Frames": 3,
+      "Nodes": 2811,
+      "LayoutCount": 0,
+      "RecalcStyleCount": 1,
+      "JSHeapUsedSize": 51318116
+    }
+  },
+  "memory": {
+    "saved": true,
+    "reopened": true,
+    "deleted": true,
+    "disabled": true
+  }
+}

@@ -1,16 +1,14 @@
 {
-  "taskId": "4f142345-a142-46c5-a517-8185417bf9bd",
-  "workspace": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\oad-a07-after_rename-tPLqTc",
-  "observedAtMs": 1797836856256,
+  "taskId": "fe39726a-3e42-4795-a3cc-e4c3b8acadb8",
+  "observedAtMs": 1797845178437,
   "markerStat": {
-    "birthtimeMs": 1797836856257.7302,
-    "mtimeMs": 1797836856257.7302
+    "birthtimeMs": 1797845178437.573,
+    "mtimeMs": 1797845178438.572
   },
   "phase": "after_rename",
   "code": 94,
-  "pid": 51412,
+  "pid": 25676,
   "processType": "browser",
-  "execPath": "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\desktop\\node_modules\\.pnpm\\electron@45.8.2_supports-color@8.1.1\\node_modules\\electron\\dist\\electron.exe",
   "termination": "process.abort",
   "reportExists": true,
   "reportContent": "a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n",
@@ -20,11 +18,10 @@
     "report.md"
   ],
   "crashedPidAlive": false,
-  "electronProcessesAfterExit": [],
   "reportExistsAfterExit": true,
   "reportStatAfterExit": {
-    "birthtimeMs": 1797836856247.5464,
-    "mtimeMs": 1797836856247.5464,
+    "birthtimeMs": 1797845178427.1548,
+    "mtimeMs": 1797845178428.573,
     "bytes": 71
   },
   "reportContentAfterExit": "a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n",

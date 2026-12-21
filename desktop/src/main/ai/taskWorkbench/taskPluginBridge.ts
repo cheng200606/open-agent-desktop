@@ -22,8 +22,12 @@ const HOST_SCRIPT = String.raw`
 import json, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+class BridgeServer(ThreadingHTTPServer):
+    request_queue_size = 32
+
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    timeout = 20
 
     def log_message(self, fmt, *args):
         return
@@ -58,30 +62,28 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("object required")
         except Exception:
             return self.reply({"error": "invalid_json"}, 400)
-        if self.path.endswith("/list"):
-            return self.reply({"tools": self.tools})
-        with self.call_lock:
-            call_id = self.next_call_id
-            self.next_call_id += 1
+        marker = "LIST" if self.path.endswith("/list") else "CALL"
+        with self.condition:
+            if self.closed or len(self.pending) >= 8:
+                return self.reply({"error": "bridge_busy"}, 503)
+            call_id = Handler.next_call_id
+            Handler.next_call_id += 1
             self.pending[call_id] = None
-            print("CALL %d %s" % (call_id, json.dumps(request, ensure_ascii=False, separators=(",", ":"))), flush=True)
-            with self.condition:
-                self.condition.wait_for(lambda: self.pending.get(call_id) is not None or self.closed, timeout=15)
-                response = self.pending.pop(call_id, None)
-            if response is None:
-                return self.reply({"ok": False, "error": "插件桥接已关闭或调用超时"}, 503)
-            self.reply(response)
+            print("%s %d %s" % (marker, call_id, json.dumps(request, ensure_ascii=True, separators=(",", ":"))), flush=True)
+            self.condition.wait_for(lambda: self.pending.get(call_id) is not None or self.closed, timeout=15)
+            response = self.pending.pop(call_id, None)
+        if response is None:
+            return self.reply({"ok": False, "error": "插件桥接已关闭或调用超时"}, 503)
+        self.reply(response)
 
 def main():
     settings = json.loads(sys.stdin.buffer.readline())
     Handler.prefix = "/p/" + settings["token"]
-    Handler.tools = settings["tools"]
     Handler.pending = {}
     Handler.condition = threading.Condition()
-    Handler.call_lock = threading.Lock()
     Handler.next_call_id = 1
     Handler.closed = False
-    with ThreadingHTTPServer((settings["host"], 0), Handler) as server:
+    with BridgeServer((settings["host"], 0), Handler) as server:
         def read_results():
             try:
                 for raw in sys.stdin.buffer:
@@ -92,8 +94,9 @@ def main():
                         if marker != "RESULT":
                             continue
                         with Handler.condition:
-                            Handler.pending[int(call_id)] = json.loads(payload)
-                            Handler.condition.notify_all()
+                            if int(call_id) in Handler.pending:
+                                Handler.pending[int(call_id)] = json.loads(payload)
+                                Handler.condition.notify_all()
                     except Exception:
                         continue
             finally:
@@ -230,6 +233,7 @@ export async function startTaskPluginBridge(
   signal?.throwIfAborted()
   if (!isIPv4(listenHost) || listenHost === '0.0.0.0') throw new Error('Invalid plugin bridge host')
   const tools = await runtime.listTaskTools()
+  signal?.throwIfAborted()
   if (tools.length === 0) return null
   if (tools.length > MAX_TASK_TOOLS) throw new Error('Too many task-callable plugins')
   const descriptors = tools.map(publicTool)
@@ -247,7 +251,9 @@ export async function startTaskPluginBridge(
   child.stderr.resume()
   child.stdin.on('error', () => undefined)
 
-  const writeResult = (id: number, result: OpenAgentPluginToolResult): void => {
+  let closed: Promise<void> | null = null
+  const writeResult = (id: number, result: OpenAgentPluginToolResult | { tools: typeof descriptors }): void => {
+    if (closed) return
     let encoded = JSON.stringify(result)
     if (Buffer.byteLength(encoded, 'utf8') > MAX_OUTPUT_BYTES) {
       encoded = JSON.stringify({ ok: false, error: '插件返回结果超过 128 KiB 限制' })
@@ -255,10 +261,23 @@ export async function startTaskPluginBridge(
     if (child.exitCode == null && !child.stdin.destroyed) child.stdin.write(`RESULT ${id} ${encoded}\n`)
   }
 
-  const handleCall = async (id: number, raw: string): Promise<void> => {
+  const handleCall = async (id: number, raw: string, list: boolean): Promise<void> => {
     try {
+      if (closed) return
+      const live = await runtime.listTaskTools()
+      if (closed) return
+      const allowed = tools.filter((tool) =>
+        live.some(
+          (current) =>
+            current.name === tool.name && current.pluginId === tool.pluginId && current.toolName === tool.toolName
+        )
+      )
+      if (list) {
+        writeResult(id, { tools: allowed.map(publicTool) })
+        return
+      }
       const request = JSON.parse(raw) as { name?: unknown; arguments?: unknown }
-      if (typeof request.name !== 'string' || !tools.some((tool) => tool.name === request.name)) {
+      if (typeof request.name !== 'string' || !allowed.some((tool) => tool.name === request.name)) {
         writeResult(id, { ok: false, error: '工具未开放给当前任务' })
         return
       }
@@ -269,7 +288,7 @@ export async function startTaskPluginBridge(
       }
       writeResult(id, await runtime.invokeTaskTool(request.name, input))
     } catch {
-      writeResult(id, { ok: false, error: '插件调用请求无效或暂时不可用' })
+      writeResult(id, list ? { tools: [] } : { ok: false, error: '插件调用请求无效或暂时不可用' })
     }
   }
 
@@ -292,24 +311,32 @@ export async function startTaskPluginBridge(
     const timer = setTimeout(() => finish(new Error('Plugin bridge startup timed out')), options.timeoutMs ?? 8_000)
     signal?.addEventListener('abort', abort, { once: true })
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      buffer = (buffer + chunk).slice(-MAX_OUTPUT_BYTES)
+      buffer += chunk
       const lines = buffer.split(/\r?\n/)
       buffer = lines.pop() ?? ''
       for (const line of lines) {
         const ready = /^PLUGIN_BRIDGE_READY (\d+)$/.exec(line)
         if (ready) finish(undefined, Number(ready[1]))
-        const call = /^CALL (\d+) (.*)$/.exec(line)
-        if (call) void handleCall(Number(call[1]), call[2])
+        const call = /^(CALL|LIST) (\d+) (.*)$/.exec(line)
+        if (call) void handleCall(Number(call[2]), call[3], call[1] === 'LIST')
       }
     })
     child.once('error', () => finish(new Error('Plugin bridge failed to start')))
     child.once('exit', (code) => finish(new Error(`Plugin bridge exited early (code ${code ?? 'unknown'})`)))
-    child.stdin.write(JSON.stringify({ host: listenHost, token, tools: descriptors }) + '\n', (error) => {
+    child.stdin.write(JSON.stringify({ host: listenHost, token }) + '\n', (error) => {
       if (error) finish(error)
     })
   })
 
-  let closed: Promise<void> | null = null
+  const close = (): Promise<void> => {
+    signal?.removeEventListener('abort', close)
+    return (closed ??= waitForExit(child, 2_000))
+  }
+  signal?.addEventListener('abort', close, { once: true })
+  if (signal?.aborted) {
+    await close()
+    signal.throwIfAborted()
+  }
   return {
     toolCount: tools.length,
     mcpServer: {
@@ -318,8 +345,6 @@ export async function startTaskPluginBridge(
       args: ['-I', '-S', '-u', '-c', TASK_PLUGIN_GUEST_SCRIPT],
       env: [{ name: 'OPENAGENT_PLUGIN_BRIDGE_URL', value: `http://${listenHost}:${port}/p/${token}` }]
     },
-    close() {
-      return (closed ??= waitForExit(child, 2_000))
-    }
+    close
   }
 }

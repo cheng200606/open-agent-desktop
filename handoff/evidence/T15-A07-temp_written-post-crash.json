@@ -1,32 +1,29 @@
 {
-  "taskId": "8d01189d-058f-42d4-8fb9-ae63ea2e43ac",
-  "workspace": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\oad-a07-temp_written-jAqxE3",
-  "observedAtMs": 1797836810267,
+  "taskId": "8ae2df1e-cb36-44a4-97e7-b11907e4b0f6",
+  "observedAtMs": 1797845140698,
   "markerStat": {
-    "birthtimeMs": 1797836810268.6138,
-    "mtimeMs": 1797836810268.6138
+    "birthtimeMs": 1797845140699.0876,
+    "mtimeMs": 1797845140699.0876
   },
   "phase": "temp_written",
   "code": 92,
-  "pid": 45804,
+  "pid": 7720,
   "processType": "browser",
-  "execPath": "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\desktop\\node_modules\\.pnpm\\electron@45.8.2_supports-color@8.1.1\\node_modules\\electron\\dist\\electron.exe",
   "termination": "process.abort",
   "reportExists": false,
   "reportContent": null,
   "files": [
-    ".report.md.45804.aa3fcda50c9a.tmp",
+    ".report.md.7720.a5396ad4bfe5.tmp",
     "a.md",
     "b.md"
   ],
   "crashedPidAlive": false,
-  "electronProcessesAfterExit": [],
   "reportExistsAfterExit": false,
   "reportStatAfterExit": null,
   "reportContentAfterExit": null,
   "filesAfterExit": [
     ".a07-temp_written.json",
-    ".report.md.45804.aa3fcda50c9a.tmp",
+    ".report.md.7720.a5396ad4bfe5.tmp",
     "a.md",
     "b.md"
   ]

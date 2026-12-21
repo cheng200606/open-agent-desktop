@@ -22,6 +22,8 @@ import {
   type TaskRecord
 } from '@shared/ai/taskWorkbench'
 
+import type { CommitTemp } from './commitGate'
+
 export type AppendEventResult =
   | { readonly status: 'applied'; readonly task: TaskRecord }
   | { readonly status: 'duplicate'; readonly task: TaskRecord }
@@ -44,6 +46,7 @@ export interface CreateTaskInput extends TaskCreateRequest {
 
 /** Persisted sidecar used to revalidate a pending approval after a restart. */
 export interface TaskApprovalContext {
+  readonly commitTemp?: CommitTemp
   readonly sourceRoot: string
   readonly targetRoot: string
   readonly outputName: string

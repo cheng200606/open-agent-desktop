@@ -1,0 +1,63 @@
+# OpenAgent 开发与验收记录
+
+2026-12-21 · 对应《制定开发规划》Phase 0–8 · 桌面分支 `feature/task-workbench`，基线 `821e9ccb23`，包含工作树增量。当前仅限隔离测试目录。本文记录 v0.1 后续开发，不改变历史版本结论。
+
+## 现在能做什么
+
+- 从工作台扫描 Markdown 后打开「本地项目记忆」。默认关闭，启用后手动保存、搜索、编辑、复制、回滚、删除。关闭时停止新增和检索，保留加密文件。主进程按规范路径的 SHA-256 分区，使用 Electron safeStorage，凭据样例、重复、过期版本和超额写入会被拒绝。每项目 32 条，每条 512 字符、5 个版本。敏感词过滤可能漏检，不要保存密钥。
+- 可另行开启成功任务模板。真实 Hermes 验证完成后，按语言保存通用 Markdown 待办规则，未获批准、失败、取消、恢复时缺上下文均不生成。模板不保存文件内容或原始提示，可停用或编辑，选择插入时保留草稿，需主动发送。手写笔记不会自动送给模型。
+- 对历史中的中断任务选择「核对原输入文件」。主进程核对原目录、最后事件与输入摘要，不引入新增文件。文件缺失禁止确认，选择后再变更则在建会前失败。确认仅恢复选择，须重新填写并发送，旧任务保留，写入重新审批。已出现提交意图时按磁盘对账，不通过此入口重试。
+- 提交临时文件独占打开后记录随机后缀和文件身份。恢复时仅在未提交、目录一致、单链接普通文件、身份和内容摘要全部匹配时清理。文件被替换或部分写入则保留并提示人工检查。清理仅针对已结束任务在宿主管理目录下的暂存副本。极短的打开到登记间隙、旧记录或存储损坏可能没有身份凭据，禁止按通配符删除。
+- 工作台支持主动请求已开放的只读 MCP 插件。每次列举及调用均核对会话初始授权和实时允许列表。主机监听队列 32，最多 8 个待处理请求，关闭时停止接收。插件依然是受信任的本机代码。开发者模式默认关闭。
+- 新应用图标已生成 Windows ICO、PNG 与 ICNS，主窗口和子窗口在 Windows 与 Linux 使用新图标。窄窗审批卡会定位到写入目标，防止固定操作栏挡住路径。应用内其他品牌、托盘和安装包待核查。
+
+## 规划对应关系
+
+| 阶段 | 现场依据与进度 | 尚缺的验收 |
+|---|---|---|
+| 0 审计 | [复用和依赖审计](INDEPENDENCE.md)、本表、[验收表](ACCEPTANCE.md) 与现场复跑 | 上游版本差异见审计，未运行全部 Cherry Studio CI |
+| 1 统一架构 | 沿用现有生命周期容器、IpcApi、ACP、插件运行时与 TaskEventStore，记忆和恢复使用新增类型化 IPC | 跨功能能力目录及统一追踪尚不完整 |
+| 2 执行闭环 | Hermes 文件任务具备工具、一次纠正、独立验证、审批和重启对账 | 通用规划、评估、可暂停的长任务与上下文压缩 |
+| 3 桌面交互 | 工作台历史、审批差异、收起历史和审阅、明暗主题、长路径和 82 行报告实测 | 全局中英文一致性、超长聊天和多显示器走查 |
+| 4 记忆和技能 | T23/T24 本地记忆和通用待办模板可用 | 自动摘要、标签、授权语义召回、跨任务技能归纳及完整技能权限体系 |
+| 5 自动化和协作 | 文件审批隔离保持，任务插件可撤销 | T26 并发任务队列、子任务隔离与汇总，T27 接管、浏览器及桌面控制均未交付 |
+| 6 可靠性 | A06/A07、插件桥并发、恢复和主题短采样 | 多小时负载、备份还原、升级故障和完整权限审计 |
+| 7 独立化 | 干净源码副本无需 references 即可安装、构建、回放。真实任务使用另装 WSL Hermes | 自包含执行器分发和干净机器实测。严格检查仍退出 2 |
+| 8 发布打磨 | T28 应用图标和发布检查清单 | 品牌、签名、安装升级卸载、许可证材料与正式发布评审 |
+
+## 实验记录
+
+在项目根目录使用 PowerShell 7。桌面命令先执行 `. ./env-m0.ps1`。所有测试目录均为合成数据。下列数字按套件单独报告，存在重叠，不能相加当作独立覆盖数。
+
+| 复验 | 实测与证据 |
+|---|---|
+| 依赖与构建 | 冻结锁文件离线安装、全量 pnpm run build 通过。中断输入复核增量后重新执行 electron-vite build、三组类型检查。日志位于 .m0/release-build.log、retry-build.log、latest-*.log |
+| 主进程、渲染、共享与 WSL | 设 RUN_WSL_SANDBOX_TESTS=1，聚焦 21 个文件 398 项通过，另两个真实套件的 6 项单独执行。已覆盖重启清理、变更、撤销、冲突与重复提交 |
+| 真实 WSL + Hermes | WorkBuddy deepseek-v4.1-flash 的 wslHermesTransport.manual 4 项通过，含执行器探测、孤儿进程、真实 JS 插件和文件任务。taskWorkbench.process.manual 2 项通过，三处停止及执行器强杀见 [进程记录](evidence/T15-A06-process.json) |
+| 真实工作台 | 三轮拒绝、批准、再批准，检查模板不会提前出现、停用、插入与去重。真实 WSL 模型经 Windows 网关仅收合成资料。另两轮安装只读标记工具、调用、停用、再次请求，插件日志仍只有一次调用。见 [模板](evidence/T24-workbuddy-template.png)、[第三轮](evidence/T24-workbuddy-third-succeeded.png)、[插件停用](evidence/T17-gui-revoked.png) |
+| 插件桥压力 | 6 并发 × 1000 轮，另一路故意阻塞。13 项通过，用时 115.49s。主机 Python 桥和合成回显，非多小时 WSL 实测，日志 .m0/bridge-soak2.log |
+| 真实进程 + 合成执行器 | 9 项 Electron 场景通过（2.9 分钟），含暂存读取、提交意图后、临时文件写完、替换前、替换后实际 abort 和外部编辑。复核 [中断输入](evidence/T25-review.png)、[临时文件恢复](evidence/T15-A07-temp_written-recovery.png)、[手动检查](evidence/T15-A07-manual-check.png)。另有真实 Hermes [重启重批](evidence/T25-wb-restart-reapproval.png) 1 项通过（45.9 秒） |
+| 界面 | [窄窗](evidence/T15-T20-narrow-light.png)、[五主题性能数据](evidence/T15-T21-performance.json)。每主题 60 个动画帧间隔，阈值 30 fps 和 P95 小于 100 ms。记录 JS 堆而非总内存，无法据此证明长期无泄漏 |
+
+回归故障证据包括旧构建留下 .report 临时文件、两项重启测试残留暂存目录、窄窗命中测试被操作栏遮挡、旧桥停用后仍列出工具、慢调用阻塞其他请求。复算脚本使用篡改副本把停止后写入改为 true 时退出 1。机器日志和原始运行时仅保留在 .m0，不发布。
+
+## 核心复测命令
+
+~~~powershell
+pwsh -NoProfile -File ./scripts/Test-WorkbenchEvidence.ps1
+pwsh -NoProfile -File ./scripts/Test-Independence.ps1
+. ./env-m0.ps1
+pnpm run build
+$env:RUN_TASK_COMMIT_CRASH_E2E='1'
+$env:RUN_TASK_VISUAL_E2E='1'
+pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins.test.ts taskWorkbench.test.ts --reporter=list
+~~~
+
+外部请求需本次授权，仅发合成输入。另开 PowerShell 7 会话，先按 [T15](status/T15.md) 配置网关和模型。设置 RUN_WSL_HERMES_E2E=1 与 WSL_E2E_THREE_ROUNDS=1 运行 taskWorkbench.real.test.ts。专项撤销将 WSL_E2E_THREE_ROUNDS 设为 0 并设置 WSL_E2E_REVOKE_PLUGIN=1。真实重启使用 RUN_WSL_HERMES_RESTART_E2E=1 和 taskWorkbench.restart.real.test.ts。用不同 WSL_E2E_EVIDENCE_PREFIX 区分证据。
+
+## 下一步与回退
+
+1. 在保持 Hermes 主执行路径下确定随包分发方式、锁定 Python 与 MCP 依赖、核对上游声明。在无预置 /opt/openagent 的隔离机器上重跑真实文件矩阵。禁止以回放替代此验收。
+2. T25 后续保留经确认的任务目标、限制、证据和工具副作用，压缩后连续重启两次，验证未复用审批和未重复写入。T26 再按任务分配独立租约、取消范围与资源上限，两个只读子任务中一个超时时不写半成品。
+3. T27 先评审接管和高风险操作，在本地测试页验证停止和外发单次审批。T28 核对 electron-builder.yml 的 appId、productName、协议、可执行文件、更新地址、签名与安装包资源，准备 AGPL 对应源码和第三方声明，再测全新安装、升级、卸载。
+4. 回退时关闭模板开关和项目记忆，停用插件或关闭开发者模式。CS_TASK_WORKBENCH=0 保留只读历史。保留原数据和提交记录，勿在旧版本自动重放未确认写入。此次没有提交、推送或发布。

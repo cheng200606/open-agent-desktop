@@ -19,12 +19,8 @@ import iconPath from '../../../build/icon.png?asset'
 
 const logger = loggerService.withContext('SubWindowService')
 
-// Mirrors MainWindowService: Linux (especially Wayland) needs a NativeImage here —
-// a raw string path silently fails to populate the task switcher / taskbar icon
-// after packaging. macOS ignores the icon field (Dock reads the .app bundle);
-// Windows reads the taskbar icon from the exe manifest. So we only materialize
-// one on Linux and only pass it through on Linux; the field is omitted otherwise.
-const linuxIcon = isLinux ? nativeImage.createFromPath(iconPath) : undefined
+// Windows dev builds otherwise inherit the Electron executable icon.
+const windowIcon = isWin || isLinux ? nativeImage.createFromPath(iconPath) : undefined
 
 /**
  * After Tab_MoveWindow, ignore `resize` bursts briefly so DPI rounding noise is not written back
@@ -207,7 +203,7 @@ export class SubWindowService extends BaseService {
       title: title || 'Cherry Studio Tab',
       darkTheme: dark,
       ...(!isMac && { backgroundColor: dark ? '#181818' : '#FFFFFF' }),
-      ...(isLinux && { icon: linuxIcon }),
+      ...(windowIcon && { icon: windowIcon }),
       ...(hasPosition && { x, y }),
       webPreferences: { zoomFactor }
     }

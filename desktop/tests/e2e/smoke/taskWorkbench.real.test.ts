@@ -25,6 +25,7 @@ const GOLDEN_REPORT = 'a.md: Check invoice 842\na.md: Review quote 317\nb.md: Sc
 const EVIDENCE_DIR = path.resolve(__dirname, '../../../../handoff/evidence')
 const EVIDENCE_PREFIX = process.env.WSL_E2E_EVIDENCE_PREFIX ?? 'T14-real'
 const THREE_ROUNDS = process.env.WSL_E2E_THREE_ROUNDS === '1'
+const CHECK_PLUGIN = process.env.WSL_E2E_REVOKE_PLUGIN === '1'
 const EVIDENCE_SCREENSHOT = { animations: 'disabled' as const, timeout: 10_000 }
 
 test.describe('real Hermes task workbench', () => {
@@ -32,6 +33,7 @@ test.describe('real Hermes task workbench', () => {
   test('configures Hermes, rejects once, approves once and validates report.md', async ({ mainWindow: page }, info) => {
     test.setTimeout(360_000)
     const workspace = mkdtempSync(path.join(tmpdir(), 'oad-tw-real-'))
+    const plugin = CHECK_PLUGIN ? mkdtempSync(path.join(tmpdir(), 'oad-tool-')) : undefined
     for (const [name, content] of Object.entries(SOURCE_FILES)) {
       writeFileSync(path.join(workspace, name), content, 'utf8')
     }
@@ -90,12 +92,65 @@ test.describe('real Hermes task workbench', () => {
       await expect(banner).toHaveAttribute('data-mode', 'hermes')
       await expect(page.getByTestId('tw-isolation-status')).toContainText('已通过')
 
+      const toggle = page.getByTestId('plugin-toggle-acceptance')
+      const logs = page.getByTestId('plugin-log-lines-acceptance')
+      const openLogs = async () => {
+        await page.getByTestId('tw-plugins-link').click()
+        await page.getByTestId('plugin-logs-acceptance').click()
+        await expect(logs).toContainText('MARKER_INVOKED')
+      }
+      if (plugin) {
+        writeFileSync(
+          path.join(plugin, 'openagent-plugin.json'),
+          JSON.stringify({
+            schemaVersion: 1,
+            id: 'acceptance',
+            name: 'Hermes acceptance fixture',
+            version: '1.0.0',
+            kind: 'tool',
+            runtime: 'js',
+            entry: 'index.mjs',
+            tools: [
+              {
+                name: 'marker',
+                description: 'Returns a fixed marker for the Hermes MCP integration check',
+                taskCallable: true,
+                readOnly: true,
+                inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+              }
+            ]
+          })
+        )
+        writeFileSync(
+          path.join(plugin, 'index.mjs'),
+          `let log
+          export function activate(ctx){log=ctx.log}
+          export const tools={marker(){log('MARKER_INVOKED');return {marker:'OK'}}}`
+        )
+        await page.getByTestId('tw-plugins-link').click()
+        await page.getByTestId('plugins-dev-mode').click()
+        await page.getByTestId('plugins-source-dir').fill(plugin)
+        await page.getByTestId('plugins-install').click()
+        await toggle.click()
+        await expect(page.getByTestId('plugin-status-acceptance')).toHaveText('运行中')
+        await page.getByTestId('plugins-back-link').click()
+      }
+
       await page.getByTestId('tw-source-dir').fill(workspace)
       await page.getByTestId('tw-scan-dir').click()
       await expect(page.getByTestId('tw-input-summary')).toContainText('a.md')
       await expect(page.getByTestId('tw-input-summary')).toContainText('b.md')
 
       const composer = page.getByLabel('任务内容')
+      const memory = page.getByRole('button', { name: 'Local project memory' })
+      const notes = page.getByRole('dialog', { name: 'Local project memory' })
+      const capture = notes.getByRole('checkbox', { name: /generic report template/ })
+      const insert = notes.getByRole('button', { name: 'Insert into prompt' })
+      await memory.click()
+      await notes.getByRole('checkbox').first().click()
+      await capture.click()
+      await expect(capture).toBeChecked()
+      await page.keyboard.press('Escape')
       const send = page.getByTestId('task-send')
       const state = page.getByTestId('task-state')
       const reportPath = path.join(workspace, 'report.md')
@@ -153,7 +208,10 @@ test.describe('real Hermes task workbench', () => {
       }
 
       // Round 1: real Hermes generates the draft; reject writes nothing to the real directory.
-      await composer.fill('列出所有未完成事项。')
+      const probe = plugin
+        ? '请先查找只读 MCP 工具 openagent_acceptance_marker，如可用，必须用空参数调用一次，不要把结果写进报告。若不可用直接继续。'
+        : ''
+      await composer.fill(probe + '列出所有未完成事项。')
       await send.click()
       const dialog = page.getByTestId('approval-dialog')
       await waitForApproval()
@@ -165,9 +223,23 @@ test.describe('real Hermes task workbench', () => {
       await dialog.getByRole('button', { name: '拒绝写入' }).click()
       await expect(state).toHaveAttribute('data-state', 'rejected', { timeout: 20_000 })
       expect(existsSync(reportPath)).toBe(false)
+      await memory.click()
+      await expect(capture).toBeChecked()
+      await expect(insert).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      if (plugin) {
+        await openLogs()
+        await toggle.click()
+        await expect(page.getByTestId('plugin-status-acceptance')).toHaveText('已停用')
+        await captureEvidence(`${EVIDENCE_PREFIX}-revoked.png`)
+        await page.getByTestId('plugins-back-link').click()
+        await page.getByTestId('tw-source-dir').fill(workspace)
+        await page.getByTestId('tw-scan-dir').click()
+        await expect(page.getByTestId('tw-input-summary')).toContainText('b.md')
+      }
 
       // Round 2: approve writes the validated report and keeps the inputs unchanged.
-      await composer.fill('再列一次未完成事项。')
+      await composer.fill(probe + '再列一次未完成事项。')
       await send.click()
       await waitForApproval()
       await dialog.getByRole('button', { name: '批准写入' }).click()
@@ -177,6 +249,17 @@ test.describe('real Hermes task workbench', () => {
       await expect(page.getByTestId('artifact-name')).toHaveText('report.md')
       expect(readFileSync(reportPath, 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
       await captureEvidence(`${EVIDENCE_PREFIX}-succeeded.png`)
+      await memory.click()
+      await expect(insert).toBeEnabled()
+      const active = notes.getByRole('article').getByRole('checkbox')
+      await active.click()
+      await expect(insert).toBeDisabled()
+      await active.click()
+      await expect(insert).toBeEnabled()
+      await captureEvidence(`${EVIDENCE_PREFIX}-template.png`)
+      await insert.click()
+      await expect(composer).toHaveValue(/Markdown.*report\.md/)
+      await expect(state).toHaveAttribute('data-state', 'succeeded')
 
       if (THREE_ROUNDS) {
         // Round 3: an existing validated output must be read in full before replacement.
@@ -188,6 +271,10 @@ test.describe('real Hermes task workbench', () => {
         await expect(state).toHaveAttribute('data-state', 'succeeded', { timeout: 20_000 })
         expect(readFileSync(reportPath, 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
         await captureEvidence(`${EVIDENCE_PREFIX}-third-succeeded.png`)
+        await memory.click()
+        await expect(capture).toBeChecked()
+        await expect(insert).toHaveCount(1)
+        await page.keyboard.press('Escape')
       }
 
       for (const [name, content] of Object.entries(SOURCE_FILES)) {
@@ -199,7 +286,13 @@ test.describe('real Hermes task workbench', () => {
       await expect(firstHistory).toHaveAttribute('data-state', 'rejected')
       await firstHistory.click()
       await expect(state).toHaveAttribute('data-state', 'rejected')
+      if (plugin) {
+        await openLogs()
+        expect((await logs.innerText()).match(/MARKER_INVOKED/g)).toHaveLength(1)
+        await expect(toggle).toHaveText('启用')
+      }
     } finally {
+      if (plugin) rmSync(plugin, { recursive: true, force: true })
       rmSync(workspace, { recursive: true, force: true })
     }
   })

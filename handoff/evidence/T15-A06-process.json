@@ -5,7 +5,7 @@
     {
       "case": "stop_during_session_creation",
       "outcome": "cancelled",
-      "elapsedMs": 21,
+      "elapsedMs": 10,
       "finalSeq": 5,
       "reportWritten": false,
       "remainingProcesses": 0
@@ -13,7 +13,7 @@
     {
       "case": "stop_during_tool_execution",
       "outcome": "cancelled",
-      "elapsedMs": 529,
+      "elapsedMs": 549,
       "finalSeq": 10,
       "reportWritten": false,
       "remainingProcesses": 0
@@ -21,7 +21,7 @@
     {
       "case": "stop_while_awaiting_approval",
       "outcome": "cancelled",
-      "elapsedMs": 21,
+      "elapsedMs": 8,
       "finalSeq": 19,
       "reportWritten": false,
       "remainingProcesses": 0

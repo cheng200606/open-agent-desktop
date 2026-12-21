@@ -9,7 +9,7 @@ import {
   PanelRightOpen,
   RotateCcw
 } from 'lucide-react'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -60,6 +60,7 @@ export interface TaskWorkbenchPanelProps {
   readonly model?: string
   readonly sessionId?: string
   readonly workspaceId?: string
+  readonly insertTemplateRef?: RefObject<((text: string) => void) | null>
   readonly onSubmit?: (request: TaskCreateRequest) => void | Promise<boolean>
   readonly targetRoot?: string
   readonly taskPrompt?: string
@@ -857,6 +858,7 @@ export function TaskWorkbenchPanel({
   model = 'deepseek-v4.1-flash',
   sessionId,
   workspaceId,
+  insertTemplateRef,
   onSubmit,
   targetRoot,
   taskPrompt,
@@ -986,6 +988,15 @@ export function TaskWorkbenchPanel({
     void handleSubmit()
   }
 
+  useImperativeHandle(
+    insertTemplateRef,
+    () => (text: string) => {
+      setPrompt((current) => (current.trim() ? current + '\n' + text : text))
+      textareaRef.current?.focus()
+    },
+    []
+  )
+
   const applySuggestion = (text: string) => {
     setPrompt(text)
     textareaRef.current?.focus()
@@ -1025,7 +1036,22 @@ export function TaskWorkbenchPanel({
   const approvalId = pendingApproval?.approvalId ?? null
   useEffect(() => {
     // Move keyboard focus into the approval dialog as soon as it appears.
-    if (approvalId) approveButtonRef.current?.focus({ preventScroll: true })
+    if (!approvalId) return
+    const button = approveButtonRef.current
+    button?.focus({ preventScroll: true })
+    const card = button?.closest('[role="dialog"]')
+    const stream = streamRef.current
+    if (!card || !stream) return
+    // Keep the destination visible when the side review moves into the stream.
+    const reveal = () => {
+      const top = card.getBoundingClientRect().top - stream.getBoundingClientRect().top
+      if (top < 0 || top > stream.clientHeight / 3) stream.scrollTop += top - 8
+    }
+    reveal()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(reveal)
+    observer.observe(stream)
+    return () => observer.disconnect()
   }, [approvalId])
 
   const stateLabel = task ? TASK_STATE_LABELS[task.state] : '尚未开始'

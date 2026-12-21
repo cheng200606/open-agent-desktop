@@ -44,8 +44,8 @@ import { contextMenu } from './ContextMenu'
 
 const logger = loggerService.withContext('MainWindowService')
 
-// Create nativeImage for Linux window icon (required for Wayland)
-const linuxIcon = isLinux ? nativeImage.createFromPath(iconPath) : undefined
+// Windows dev builds otherwise inherit the Electron executable icon.
+const windowIcon = isWin || isLinux ? nativeImage.createFromPath(iconPath) : undefined
 
 type MainStartupState = InputFor<'window.main.report_startup_state'>
 
@@ -255,7 +255,7 @@ export class MainWindowService extends BaseService {
       configureOptions: resolveMainWindowOptions,
       options: {
         darkTheme: nativeTheme.shouldUseDarkColors,
-        ...(isLinux && { icon: linuxIcon }),
+        ...(windowIcon && { icon: windowIcon }),
         ...(this.usesTitleBarOverlay() && {
           titleBarStyle: 'hidden',
           titleBarOverlay: getTitleBarOverlay(MAIN_TITLE_BAR_HEIGHT)

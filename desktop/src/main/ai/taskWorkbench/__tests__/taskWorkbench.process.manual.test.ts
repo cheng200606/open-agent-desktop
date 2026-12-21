@@ -27,11 +27,7 @@ const config = {
   apiKeySource: 'none' as const
 }
 
-async function waitFor(
-  read: () => boolean,
-  message: string,
-  timeout = 150_000
-): Promise<void> {
+async function waitFor(read: () => boolean, message: string, timeout = 150_000): Promise<void> {
   let readError: unknown
   // expect.poll retries predicate exceptions; capture terminal task failures so they fail immediately.
   await expect
@@ -142,7 +138,9 @@ describe.skipIf(!enabled)('A06 real WSL Hermes process stop/crash matrix', () =>
       for (const task of store.listTasks()) {
         const current = store.getTask(task.id)
         if (current && !['succeeded', 'failed', 'rejected', 'cancelled', 'interrupted'].includes(current.state)) {
-          await orchestrator.stop(task.id, { taskId: task.id, expectedRevision: current.revision }).catch(() => undefined)
+          await orchestrator
+            .stop(task.id, { taskId: task.id, expectedRevision: current.revision })
+            .catch(() => undefined)
         }
       }
       await bridge.reclaimAll()
@@ -183,7 +181,10 @@ describe.skipIf(!enabled)('A06 real WSL Hermes process stop/crash matrix', () =>
         `Task reached ${task.state} before the expected observation: ${JSON.stringify({
           error: task.error,
           lastSeq: task.lastSeq,
-          lastEvents: store.readEvents(taskId).slice(-4).map((event) => ({ type: event.type, payload: event.payload }))
+          lastEvents: store
+            .readEvents(taskId)
+            .slice(-4)
+            .map((event) => ({ type: event.type, payload: event.payload }))
         })}`
       )
     }
@@ -208,7 +209,14 @@ describe.skipIf(!enabled)('A06 real WSL Hermes process stop/crash matrix', () =>
     expect(existsSync(path.join(workspace, 'report.md'))).toBe(false)
     expect((await ownedSandboxProcesses(profileDir, 'list', ownedBefore.tags)).pids).toEqual([])
     expect(orchestrator.hasActiveWork()).toBe(false)
-    evidence.push({ case: label, outcome: 'cancelled', elapsedMs, finalSeq, reportWritten: false, remainingProcesses: 0 })
+    evidence.push({
+      case: label,
+      outcome: 'cancelled',
+      elapsedMs,
+      finalSeq,
+      reportWritten: false,
+      remainingProcesses: 0
+    })
   }
 
   it('stops during session creation, tool execution and while awaiting approval without late side effects', async () => {
@@ -220,13 +228,12 @@ describe.skipIf(!enabled)('A06 real WSL Hermes process stop/crash matrix', () =>
     await stopAndAssert(creating, 'stop_during_session_creation')
 
     const executing = await begin('executing')
-    await waitFor(
-      () => {
-        failFast(executing)
-        return store.readEvents(executing).some((event) => event.type === 'tool.event' && event.payload.status === 'started')
-      },
-      'a real Hermes tool call started'
-    )
+    await waitFor(() => {
+      failFast(executing)
+      return store
+        .readEvents(executing)
+        .some((event) => event.type === 'tool.event' && event.payload.status === 'started')
+    }, 'a real Hermes tool call started')
     await stopAndAssert(executing, 'stop_during_tool_execution')
 
     const awaiting = await begin('awaiting')
@@ -239,13 +246,10 @@ describe.skipIf(!enabled)('A06 real WSL Hermes process stop/crash matrix', () =>
 
   it('classifies a real killed executor as process_exited and reclaims its tagged process tree', async () => {
     const taskId = await begin('crash')
-    await waitFor(
-      () => {
-        failFast(taskId)
-        return store.readEvents(taskId).some((event) => event.type === 'tool.event' && event.payload.status === 'started')
-      },
-      'a real Hermes tool call started before the crash'
-    )
+    await waitFor(() => {
+      failFast(taskId)
+      return store.readEvents(taskId).some((event) => event.type === 'tool.event' && event.payload.status === 'started')
+    }, 'a real Hermes tool call started before the crash')
     const killed = await ownedSandboxProcesses(profileDir, 'kill')
     expect(killed.tags.length).toBeGreaterThan(0)
     expect(killed.pids.length).toBeGreaterThan(0)

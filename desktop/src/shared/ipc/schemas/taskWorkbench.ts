@@ -105,12 +105,56 @@ export interface TaskWorkbenchStartInput {
   readonly outputName?: string
 }
 
+export const workspaceMemorySchema = z.object({
+  workspace: z.string().length(64),
+  revision: z.string(),
+  enabled: z.boolean(),
+  captureTemplates: z.boolean().optional(),
+  notes: z
+    .array(
+      z.object({
+        id: z.string().uuid(),
+        template: z.object({ kind: z.enum(['report-zh', 'report-en']), active: z.boolean() }).optional(),
+        versions: z
+          .array(z.object({ text: z.string().min(1).max(512), at: z.string() }))
+          .min(1)
+          .max(5)
+      })
+    )
+    .max(32)
+})
+export type WorkspaceMemory = z.infer<typeof workspaceMemorySchema>
+
+const memoryChange = z.object({
+  workspace: z.string().length(64),
+  revision: z.string(),
+  action: z.discriminatedUnion('kind', [
+    z.object({ kind: z.literal('toggle'), enabled: z.boolean() }),
+    z.object({ kind: z.literal('capture'), enabled: z.boolean() }),
+    z.object({ kind: z.literal('activate'), id: z.string().uuid(), enabled: z.boolean() }),
+    z.object({ kind: z.literal('save'), id: z.string().uuid().optional(), text: z.string().trim().min(1).max(512) }),
+    z.object({ kind: z.literal('delete'), id: z.string().uuid() })
+  ])
+})
+export type WorkspaceMemoryChange = z.infer<typeof memoryChange>
+
 /**
  * IPC v2 routes for the Task Workbench (M2). Commands are thin wrappers around the
  * main-process orchestrator; the renderer never computes task state itself.
  */
 export const taskWorkbenchRequestSchemas = {
-  'task_workbench.enabled': defineRoute({input:z.void(),output:z.boolean()}),
+  'task_workbench.inspect_interruption': defineRoute({
+    input: z.object({ taskId: z.string().min(1) }).strict(),
+    output: z.object({
+      root: z.string(),
+      files: z.array(z.object({ name: z.string(), before: z.string(), current: z.string().nullable() }))
+    })
+  }),
+  'task_workbench.memory': defineRoute({
+    input: z.object({ path: z.string().min(1), change: memoryChange.optional() }).strict(),
+    output: z.object({ state: workspaceMemorySchema, error: z.enum(['conflict', 'blocked']).optional() })
+  }),
+  'task_workbench.enabled': defineRoute({ input: z.void(), output: z.boolean() }),
   'task_workbench.open_artifact': defineRoute({
     input: z.object({ taskId: z.string().min(1) }).strict(),
     output: z.void()
@@ -138,6 +182,7 @@ export const taskWorkbenchRequestSchemas = {
         prompt: z.string().min(1),
         sourceDir: z.string().min(1),
         inputNames: z.array(z.string().min(1)).min(1),
+        expectedInputHashes: z.array(z.string().regex(/^[a-f0-9]{64}$/)).optional(),
         outputName: z.string().min(1).optional(),
         background: z.boolean().optional()
       })

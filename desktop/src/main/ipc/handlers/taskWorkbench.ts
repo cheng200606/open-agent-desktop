@@ -1,11 +1,17 @@
-import {createHash} from 'node:crypto'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 
-import { dialog, shell } from 'electron'
+import { dialog, shell, safeStorage } from 'electron'
 
+import { application } from '@application'
 import { getTaskWorkbenchRuntime } from '@main/ai/taskWorkbench/taskWorkbenchRuntime'
-import {DEFAULT_OUTPUT_NAME, verifiedArtifactPath} from '@main/ai/taskWorkbench/taskWorkbenchService'
-import {isTaskWorkbenchEnabled, type TaskRecord} from '@shared/ai/taskWorkbench'
+import {
+  DEFAULT_OUTPUT_NAME,
+  inspectInterruptedTask,
+  verifiedArtifactPath
+} from '@main/ai/taskWorkbench/taskWorkbenchService'
+import { updateWorkspaceMemory } from '@main/ai/taskWorkbench/workspaceMemory'
+import { isTaskWorkbenchEnabled, type TaskRecord } from '@shared/ai/taskWorkbench'
 import type { taskWorkbenchRequestSchemas } from '@shared/ipc/schemas/taskWorkbench'
 import type { IpcHandlersFor } from '@shared/ipc/types'
 
@@ -19,9 +25,17 @@ async function requireOrchestrator() {
 }
 
 export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSchemas> = {
+  'task_workbench.inspect_interruption': async ({ taskId }) => {
+    if (!isTaskWorkbenchEnabled(process.env)) throw new Error('Task workbench disabled')
+    return inspectInterruptedTask(getTaskWorkbenchRuntime().store, taskId)
+  },
+  'task_workbench.memory': async ({ path, change }) => {
+    if (!isTaskWorkbenchEnabled(process.env)) throw new Error('Task workbench disabled')
+    return updateWorkspaceMemory(application.getPath('app.userdata', 'TaskWorkbench'), path, safeStorage, change)
+  },
   'task_workbench.enabled': async () => isTaskWorkbenchEnabled(process.env),
-  'task_workbench.open_artifact': async ({taskId}) => {
-    const file = verifiedArtifactPath(getTaskWorkbenchRuntime().store,taskId)
+  'task_workbench.open_artifact': async ({ taskId }) => {
+    const file = verifiedArtifactPath(getTaskWorkbenchRuntime().store, taskId)
     const error = await shell.openPath(file)
     if (error) throw new Error(error)
   },
@@ -45,21 +59,24 @@ export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSc
       throw new Error(`无法读取目录：${(error as Error).message}`)
     }
     const inputNames = entries
-      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md') && entry.name.toLowerCase() !== DEFAULT_OUTPUT_NAME)
+      .filter(
+        (entry) =>
+          entry.isFile() && entry.name.toLowerCase().endsWith('.md') && entry.name.toLowerCase() !== DEFAULT_OUTPUT_NAME
+      )
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b, 'en'))
     return { inputNames }
   },
-  'task_workbench.start': ({background, ...input}) =>
+  'task_workbench.start': ({ background, ...input }) =>
     exposeAiError('task_workbench.start', async () => {
       const orchestrator = await requireOrchestrator()
-      const {info} = getTaskWorkbenchRuntime()
+      const { info } = getTaskWorkbenchRuntime()
       if (input.runtime !== 'hermes' || (info.config && input.model !== info.config.model)) {
         throw new Error('Hermes configuration changed. Refresh the task before starting.')
       }
       const sourceDir = fs.realpathSync.native(input.sourceDir)
       const workspaceId = createHash('sha256').update(sourceDir).digest('hex')
-      return orchestrator.startTask({...input,sourceDir,workspaceId}, background)
+      return orchestrator.startTask({ ...input, sourceDir, workspaceId }, background)
     }),
   'task_workbench.approve': ({ taskId, expectedRevision, approvalId }) =>
     exposeAiError('task_workbench.approve', async () =>

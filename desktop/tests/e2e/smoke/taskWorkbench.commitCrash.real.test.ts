@@ -122,7 +122,12 @@ async function launch(runtimeRoot: string): Promise<{ app: ElectronApplication; 
     await page.getByRole('option', { name: 'English', exact: false }).click()
     await page.getByRole('button', { name: 'Set up later', exact: true }).click()
   }
-  if (!(await page.getByTestId('tw-page').isVisible().catch(() => false))) {
+  if (
+    !(await page
+      .getByTestId('tw-page')
+      .isVisible()
+      .catch(() => false))
+  ) {
     await selectSidebarApp(page, 'Task Workbench')
   }
   await expect(page.getByTestId('tw-page')).toBeVisible({ timeout: 30_000 })
@@ -157,7 +162,6 @@ async function armCommitCrash(app: ElectronApplication, workspace: string, phase
           pid: process.pid,
           observedAtMs: Date.now(),
           processType: process.type,
-          execPath: process.execPath,
           termination: 'process.abort',
           reportExists: fs.existsSync(report),
           reportContent: fs.existsSync(report) ? fs.readFileSync(report, 'utf8') : null,
@@ -187,7 +191,10 @@ async function armCommitCrash(app: ElectronApplication, workspace: string, phase
         if (input.phase === 'temp_written' && isCommit) exit(92)
       }) as typeof fs.closeSync
       fs.renameSync = ((oldPath: PathLike, newPath: PathLike) => {
-        if (isCommitTemp(oldPath) && nodePath.resolve(String(newPath)) === nodePath.join(input.workspace, 'report.md')) {
+        if (
+          isCommitTemp(oldPath) &&
+          nodePath.resolve(String(newPath)) === nodePath.join(input.workspace, 'report.md')
+        ) {
           if (input.phase === 'before_rename') exit(93)
           original.rename(oldPath, newPath)
           if (input.phase === 'after_rename') exit(94)
@@ -200,7 +207,12 @@ async function armCommitCrash(app: ElectronApplication, workspace: string, phase
   )
 }
 
-async function crashAtApproval(page: Page, app: ElectronApplication, workspace: string, phase: CrashPhase): Promise<string> {
+async function crashAtApproval(
+  page: Page,
+  app: ElectronApplication,
+  workspace: string,
+  phase: CrashPhase
+): Promise<string> {
   console.log(`A07 ${phase}: scanning workspace`)
   await page.getByTestId('tw-source-dir').fill(workspace)
   await page.getByTestId('tw-scan-dir').click()
@@ -210,30 +222,42 @@ async function crashAtApproval(page: Page, app: ElectronApplication, workspace: 
   const dialog = page.getByTestId('approval-dialog')
   await expect(dialog).toBeVisible({ timeout: 30_000 })
   await expect(dialog.getByTestId('approval-content')).toContainText('a.md: Check invoice 842')
-  const row = page.locator('li[data-task-id]').filter({ has: page.getByTestId('history-state') }).first()
+  const row = page
+    .locator('li[data-task-id]')
+    .filter({ has: page.getByTestId('history-state') })
+    .first()
   const taskId = await row.getAttribute('data-task-id')
   expect(taskId).toBeTruthy()
   console.log(`A07 ${phase}: approval visible; arming main-process crash`)
   await armCommitCrash(app, workspace, phase)
   console.log(`A07 ${phase}: crash armed; approving`)
+  await observeCrash(app, phase, () => dialog.getByRole('button', { name: '批准写入' }).click())
+  return taskId!
+}
+
+async function observeCrash(app: ElectronApplication, phase: string, trigger: () => Promise<void>) {
   const child = app.process()
   const exited = once(child, 'exit')
-  await dialog.getByRole('button', { name: '批准写入' }).click().catch(() => undefined)
+  await trigger().catch(() => undefined)
   let exitTimer: NodeJS.Timeout | undefined
   try {
     const [code, signal] = (await Promise.race([
       exited,
       new Promise<never>((_resolve, reject) => {
-        exitTimer = setTimeout(() => reject(new Error(`Timed out waiting for the injected ${phase} main-process crash`)), 15_000)
+        exitTimer = setTimeout(
+          () => reject(new Error(`Timed out waiting for the injected ${phase} main-process crash`)),
+          15_000
+        )
       })
     ])) as [number | null, string | null]
-    expect({ code, signal }).toEqual(process.platform === 'win32' ? { code: 134, signal: null } : { code: null, signal: 'SIGABRT' })
+    expect({ code, signal }).toEqual(
+      process.platform === 'win32' ? { code: 134, signal: null } : { code: null, signal: 'SIGABRT' }
+    )
   } finally {
     if (exitTimer) clearTimeout(exitTimer)
   }
   await closeAndReap(app, child.pid)
   console.log(`A07 ${phase}: crash observed and process tree reclaimed`)
-  return taskId!
 }
 
 async function readTask(page: Page, taskId: string): Promise<TaskView> {
@@ -241,9 +265,10 @@ async function readTask(page: Page, taskId: string): Promise<TaskView> {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return (await Promise.race([
-        window.api.ipcApi.request('task_workbench.get', { taskId: id }).then((result) => {
+        window.api.ipcApi.request('task_workbench.get', { taskId: id }).then((value) => {
+          const result = value as { ok: true; data: TaskView } | { ok: false; error: { message: string } }
           if (!result.ok) throw new Error(result.error.message)
-          return result.data as TaskView
+          return result.data
         }),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(() => reject(new Error(`Timed out reading task ${id}`)), 5_000)
@@ -268,6 +293,66 @@ function commitTemps(workspace: string): string[] {
 test.describe('A07 real Electron process crash during approved commit', () => {
   test.skip(!enabled, 'Set RUN_TASK_COMMIT_CRASH_E2E=1 to run the real commit crash matrix')
 
+  test('reviews changed inputs after interruption without sending or writing automatically', async () => {
+    test.setTimeout(120_000)
+    const workspace = mkdtempSync(path.join(tmpdir(), 'oad-checkpoint-'))
+    const runtimeRoot = mkdtempSync(path.join(tmpdir(), 'cs-e2e-checkpoint-'))
+    let app: ElectronApplication | null = null
+    try {
+      for (const [name, content] of Object.entries(SOURCE_FILES)) writeFileSync(path.join(workspace, name), content)
+      const first = await launch(runtimeRoot)
+      app = first.app
+      await first.page.getByTestId('tw-source-dir').fill(workspace)
+      await first.page.getByTestId('tw-scan-dir').click()
+      await expect(first.page.getByTestId('tw-input-summary')).toContainText('b.md')
+      await first.page.getByLabel('任务内容').fill('列出所有未完成事项。')
+      await app.evaluate(() => {
+        const fs = process.getBuiltinModule('node:fs')
+        const read = fs.readFileSync
+        fs.readFileSync = new Proxy(read, {
+          apply(target, receiver, args) {
+            if (/staging-[a-f0-9-]+[\\/]inputs[\\/]a\.md$/i.test(String(args[0]))) process.abort()
+            return Reflect.apply(target, receiver, args)
+          }
+        })
+      })
+      await observeCrash(app, 'staged_read', () => first.page.getByTestId('task-send').click())
+      app = null
+      writeFileSync(path.join(workspace, 'a.md'), '- [ ] Updated invoice\n')
+      writeFileSync(path.join(workspace, 'new.md'), '- [ ] Out of scope\n')
+      const second = await launch(runtimeRoot)
+      app = second.app
+      const page = second.page
+      const original = page.getByTestId('history-state')
+      await expect(original).toHaveAttribute('data-state', 'interrupted')
+      await original.click()
+      await page.getByRole('button', { name: 'Review original inputs' }).click()
+      const review = page.getByRole('dialog', { name: 'Review original inputs' })
+      await expect(review.getByRole('listitem').filter({ hasText: 'a.md' })).toContainText('→')
+      await expect(review.getByRole('listitem').filter({ hasText: 'b.md' })).toContainText('=')
+      await expect(review).not.toContainText('new.md')
+      await page.screenshot({ path: path.join(EVIDENCE_DIR, 'T25-review.png') })
+      await review.getByRole('button', { name: 'Confirm' }).click()
+      await expect(page.getByTestId('tw-input-summary')).toContainText('b.md')
+      await expect(page.getByTestId('tw-input-summary')).not.toContainText('new.md')
+      await expect(original).toHaveCount(1)
+      await page.getByLabel('任务内容').fill('重新整理待办')
+      await page.getByTestId('task-send').click()
+      await expect(page.getByTestId('approval-content')).toContainText('a.md: Updated invoice')
+      await expect(page.getByTestId('approval-content')).not.toContainText('Out of scope')
+      expect(existsSync(path.join(workspace, 'report.md'))).toBe(false)
+      await page.getByRole('button', { name: '批准写入', exact: true }).click()
+      await expect(page.getByTestId('task-state')).toHaveAttribute('data-state', 'succeeded')
+      expect(readFileSync(path.join(workspace, 'report.md'), 'utf8').trimEnd()).toBe(
+        'a.md: Updated invoice\nb.md: Schedule demo 625'
+      )
+    } finally {
+      if (app) await closeAndReap(app)
+      rmSync(workspace, { recursive: true, force: true })
+      rmSync(runtimeRoot, { recursive: true, force: true, maxRetries: 30, retryDelay: 500 })
+    }
+  })
+
   for (const phase of ['after_intent', 'temp_written', 'before_rename', 'after_rename'] as const) {
     test(`reconciles ${phase} without duplicating or losing the approved write`, async () => {
       test.setTimeout(180_000)
@@ -275,8 +360,6 @@ test.describe('A07 real Electron process crash during approved commit', () => {
       const runtimeRoot = mkdtempSync(path.join(tmpdir(), 'cs-e2e-a07-'))
       for (const [name, content] of Object.entries(SOURCE_FILES)) writeFileSync(path.join(workspace, name), content)
       mkdirSync(EVIDENCE_DIR, { recursive: true })
-      console.log(`A07 evidence: ${EVIDENCE_DIR}`)
-      console.log(`A07 ${phase} workspace: ${workspace}`)
       let app: ElectronApplication | null = null
       let primaryError: unknown
       try {
@@ -288,16 +371,6 @@ test.describe('A07 real Electron process crash during approved commit', () => {
         const marker = path.join(workspace, `.a07-${phase}.json`)
         expect(existsSync(marker), 'the real main-process crash hook must record its exit snapshot').toBe(true)
         const crashSnapshot = JSON.parse(readFileSync(marker, 'utf8')) as Record<string, unknown>
-        const processListOutput = execFileSync(
-          'pwsh.exe',
-          [
-            '-NoProfile',
-            '-NonInteractive',
-            '-Command',
-            "@(Get-CimInstance Win32_Process -Filter \"Name='electron.exe'\") | Select-Object ProcessId,ParentProcessId,CreationDate,CommandLine | ConvertTo-Json -Compress"
-          ],
-          { encoding: 'utf8', timeout: 10_000, windowsHide: true }
-        ).trim()
         let crashedPidAlive = false
         if (typeof crashSnapshot.pid === 'number') {
           try {
@@ -307,17 +380,16 @@ test.describe('A07 real Electron process crash during approved commit', () => {
             crashedPidAlive = false
           }
         }
+        expect(crashedPidAlive).toBe(false)
         writeFileSync(
           path.join(EVIDENCE_DIR, `T15-A07-${phase}-post-crash.json`),
           JSON.stringify(
             {
               taskId,
-              workspace,
               observedAtMs: Date.now(),
               markerStat: { birthtimeMs: statSync(marker).birthtimeMs, mtimeMs: statSync(marker).mtimeMs },
               ...crashSnapshot,
               crashedPidAlive,
-              electronProcessesAfterExit: processListOutput ? JSON.parse(processListOutput) : [],
               reportExistsAfterExit: existsSync(report),
               reportStatAfterExit: existsSync(report)
                 ? {
@@ -352,7 +424,9 @@ test.describe('A07 real Electron process crash during approved commit', () => {
           expect(existsSync(report)).toBe(false)
           expect(view.events.filter((event) => event.type === 'commit.result')).toHaveLength(0)
         }
-        expect(commitTemps(workspace), 'interrupted commit temp files must not be left in the user workspace').toEqual([])
+        expect(commitTemps(workspace), 'interrupted commit temp files must not be left in the user workspace').toEqual(
+          []
+        )
         await expect(second.page.getByTestId('approval-dialog')).toHaveCount(0)
         await second.page.screenshot({ path: path.join(EVIDENCE_DIR, `T15-A07-${phase}-recovery.png`) })
 
