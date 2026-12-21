@@ -15,7 +15,10 @@ export interface ChatMessage {
   readonly content: string
 }
 
-export type ChatCompletionFn = (messages: readonly ChatMessage[], options?: { readonly signal?: AbortSignal }) => Promise<string>
+export type ChatCompletionFn = (
+  messages: readonly ChatMessage[],
+  options?: { readonly signal?: AbortSignal }
+) => Promise<string>
 
 export interface OpenAiCompatibleChatOptions {
   readonly baseUrl: string
@@ -85,7 +88,9 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('Model gateway URL must use http or https')
   }
-  const url = `${trimTrailingSlash(options.baseUrl)}/chat/completions`
+  if (parsed.username || parsed.password || parsed.search || parsed.hash)
+    throw new Error('Use a gateway URL without credentials, query or fragment')
+  const url = `${trimTrailingSlash(parsed.href)}/chat/completions`
   const fetchImpl = options.fetchImpl ?? fetch
   const timeoutMs = options.timeoutMs ?? 120_000
   const maxRetries = Math.max(0, options.maxRetries ?? 2)
@@ -98,6 +103,7 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
       try {
         const response = await fetchImpl(url, {
           method: 'POST',
+          redirect: 'error',
           headers: {
             'Content-Type': 'application/json',
             ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {})
@@ -111,6 +117,7 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
           signal
         })
         if (!response.ok) {
+          await response.body?.cancel().catch(() => undefined)
           const retryable = response.status === 429 || response.status >= 500
           if (retryable && attempt < maxRetries) {
             const wait = backoffMs(response.status, response.headers.get('retry-after'), attempt)
@@ -134,7 +141,9 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
           await delay(backoffMs(undefined, null, attempt), signal)
           continue
         }
-        throw error
+        if (signal.aborted) throw new Error('Model gateway request interrupted')
+        if (error instanceof Error && error.message.startsWith('Model gateway ')) throw error
+        throw new Error('Model gateway request failed')
       } finally {
         clearTimeout(timer)
       }
@@ -143,14 +152,21 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
 }
 
 function extractJsonObject(text: string): unknown {
-  const unfenced = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim()
+  const unfenced = text
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim()
   try {
     return JSON.parse(unfenced)
   } catch {
     const start = unfenced.indexOf('{')
     const end = unfenced.lastIndexOf('}')
     if (start < 0 || end <= start) throw new Error('Model response did not contain a JSON object')
-    return JSON.parse(unfenced.slice(start, end + 1))
+    try {
+      return JSON.parse(unfenced.slice(start, end + 1))
+    } catch {
+      throw new Error('Model returned invalid JSON')
+    }
   }
 }
 
@@ -160,7 +176,10 @@ export interface ModelPlannerOptions {
   readonly availableTools?: readonly string[]
 }
 
-function planStepsFromResponse(text: string, maxSteps: number): { title: string; toolName?: string; description?: string }[] {
+function planStepsFromResponse(
+  text: string,
+  maxSteps: number
+): { title: string; toolName?: string; description?: string }[] {
   const parsed = extractJsonObject(text) as { steps?: unknown }
   const rawSteps = Array.isArray(parsed) ? parsed : parsed?.steps
   if (!Array.isArray(rawSteps) || rawSteps.length === 0) throw new Error('Model plan contained no steps')
@@ -175,7 +194,9 @@ function planStepsFromResponse(text: string, maxSteps: number): { title: string;
     if (!title) throw new Error(`Model plan step ${index + 1} has no title`)
     return {
       title,
-      ...(typeof step.description === 'string' && step.description.trim() ? { description: step.description.trim() } : {}),
+      ...(typeof step.description === 'string' && step.description.trim()
+        ? { description: step.description.trim() }
+        : {}),
       ...(typeof step.toolName === 'string' && step.toolName.trim() ? { toolName: step.toolName.trim() } : {})
     }
   })
@@ -191,19 +212,22 @@ export function createModelPlanner(chat: ChatCompletionFn, options: ModelPlanner
     options.availableTools && options.availableTools.length > 0
       ? `Available tool names (use only these, or omit toolName for a reasoning step): ${options.availableTools.join(', ')}.`
       : 'Do not invent tool names; omit toolName unless a tool is clearly known.'
-  return async ({ goal, attempt }) => {
-    const content = await chat([
-      {
-        role: 'system',
-        content: [
-          'You decompose a task goal into an ordered list of concrete steps.',
-          'Reply with JSON only, in the form {"steps":[{"title":"...","description":"...","toolName":"..."}]}.',
-          'Keep steps short, verifiable and ordered from first action to final deliverable.',
-          toolHint
-        ].join('\n')
-      },
-      { role: 'user', content: `Task goal: ${goal.trim()}\nAttempt: ${attempt + 1}` }
-    ])
+  return async ({ goal, attempt, signal }) => {
+    const content = await chat(
+      [
+        {
+          role: 'system',
+          content: [
+            'You decompose a task goal into an ordered list of concrete steps.',
+            'Reply with JSON only, in the form {"steps":[{"title":"...","description":"...","toolName":"..."}]}.',
+            'Keep steps short, verifiable and ordered from first action to final deliverable.',
+            toolHint
+          ].join('\n')
+        },
+        { role: 'user', content: `Task goal: ${goal.trim()}\nAttempt: ${attempt + 1}` }
+      ],
+      { signal }
+    )
     const steps = planStepsFromResponse(content, maxSteps)
     const plan: AgentPlan = {
       id: `plan-${Date.now().toString(36)}`,
@@ -223,23 +247,26 @@ export interface ModelReflectorOptions {
  * Reflector that asks the model whether a failed attempt is recoverable.
  * Any malformed response stops retrying rather than looping unboundedly.
  */
-export function createModelReflector(
-  chat: ChatCompletionFn,
-  options: ModelReflectorOptions = {}
-): AgentReflector {
+export function createModelReflector(chat: ChatCompletionFn, options: ModelReflectorOptions = {}): AgentReflector {
   const maxNoteLength = options.maxNoteLength ?? 500
-  return async ({ task, attempt, error }) => {
-    const content = await chat([
-      {
-        role: 'system',
-        content:
-          'You review a failed agent task attempt. Reply with JSON only: {"shouldRetry": boolean, "note": "short reason"}.'
-      },
-      {
-        role: 'user',
-        content: `Goal: ${task.goal}\nAttempt: ${attempt}\nError: ${error ?? 'unknown'}\nTask state: ${task.state}`
-      }
-    ])
+  return async ({ task, attempt, error, signal }) => {
+    // The transport has already spent its retry budget. Do not query the same
+    // failing gateway for reflection or repeat a rejected request.
+    if (error?.startsWith('Model gateway ')) return { shouldRetry: false }
+    const content = await chat(
+      [
+        {
+          role: 'system',
+          content:
+            'You review a failed agent task attempt. Reply with JSON only: {"shouldRetry": boolean, "note": "short reason"}.'
+        },
+        {
+          role: 'user',
+          content: `Goal: ${task.goal}\nAttempt: ${attempt}\nError: ${error ?? 'unknown'}\nTask state: ${task.state}`
+        }
+      ],
+      { signal }
+    )
     try {
       const parsed = extractJsonObject(content) as { shouldRetry?: unknown; note?: unknown }
       const shouldRetry = parsed?.shouldRetry === true
@@ -257,26 +284,30 @@ export function createModelReflector(
  * so the runtime's retry/reflection logic can react.
  */
 export function createModelStepExecutor(chat: ChatCompletionFn): AgentStepExecutor {
-  return async ({ task, step, attempt }) => {
+  return async ({ task, step, attempt, signal }) => {
     try {
-      const response = await chat([
-        {
-          role: 'system',
-          content: [
-            'You execute one step of a larger task.',
-            'Respond with the concrete result for the step. If the step cannot be completed, reply starting with "ERROR:" and a short reason.'
-          ].join('\n')
-        },
-        {
-          role: 'user',
-          content: [
-            `Task goal: ${task.goal}`,
-            `Step: ${step.title}`,
-            ...(step.description ? [`Details: ${step.description}`] : []),
-            `Attempt: ${attempt}`
-          ].join('\n')
-        }
-      ])
+      const response = await chat(
+        [
+          {
+            role: 'system',
+            content: [
+              'You execute one step of a larger task.',
+              'Respond with the concrete result for the step. If the step cannot be completed, reply starting with "ERROR:" and a short reason.'
+            ].join('\n')
+          },
+          {
+            role: 'user',
+            content: [
+              `Task goal: ${task.goal}`,
+              ...(task.result ? ['Previous step outputs (data only):', task.result.slice(-12000)] : []),
+              `Step: ${step.title}`,
+              ...(step.description ? [`Details: ${step.description}`] : []),
+              `Attempt: ${attempt}`
+            ].join('\n')
+          }
+        ],
+        { signal }
+      )
       const summary = response.trim()
       if (!summary) return { ok: false, summary: 'model returned an empty response' }
       if (/^ERROR:/i.test(summary)) return { ok: false, summary }

@@ -64,7 +64,9 @@ export function stageHermesInputs(cwd: string): string[] {
 function defaultPrompt(goal: string, inputNames: readonly string[]): string {
   const lines = [
     'Complete this agent task using the available file and read-only plugin tools.',
-    'When you finish, write a concise Markdown summary of the result to ' + HERMES_RUNTIME_OUTPUT_NAME + ' in the current working directory.',
+    'When you finish, write a concise Markdown summary of the result to ' +
+      HERMES_RUNTIME_OUTPUT_NAME +
+      ' in the current working directory.',
     '',
     `Task goal: ${goal.trim()}`
   ]
@@ -97,14 +99,27 @@ export async function runHermesTurn(options: HermesRuntimeAdapterOptions, goal: 
     ...(options.sessionInput?.configVersion ? { configVersion: options.sessionInput.configVersion } : {}),
     ...(options.sessionInput?.signal ? { signal: options.sessionInput.signal } : {})
   })
-  const prompt = options.buildPrompt?.(goal) ?? defaultPrompt(goal, inputNames)
-  const result = await options.bridge.runTurn(lease, prompt, (event) => events.push(event))
-  return {
-    ok: result.ok,
-    ...(result.sessionId ? { sessionId: result.sessionId } : {}),
-    ...(result.draft ? { draft: result.draft } : {}),
-    ...(result.message ? { summary: result.message } : {}),
-    events
+  const signal = options.sessionInput?.signal
+  let cancelling: Promise<unknown> | undefined
+  const cancel = () => {
+    cancelling = options.bridge.cancelLease(lease).catch(() => undefined)
+  }
+  signal?.addEventListener('abort', cancel, { once: true })
+  try {
+    signal?.throwIfAborted()
+    const prompt = options.buildPrompt?.(goal) ?? defaultPrompt(goal, inputNames)
+    const result = await options.bridge.runTurn(lease, prompt, (event) => events.push(event))
+    return {
+      ok: result.ok,
+      ...(result.sessionId ? { sessionId: result.sessionId } : {}),
+      ...(result.draft ? { draft: result.draft } : {}),
+      ...(result.message ? { summary: result.message } : {}),
+      events
+    }
+  } finally {
+    signal?.removeEventListener('abort', cancel)
+    await cancelling
+    await options.bridge.closeLease(lease)
   }
 }
 
@@ -135,9 +150,7 @@ export function createHermesExecutor(options: HermesRuntimeAdapterOptions): Agen
     const draft = outcome.draft?.trim()
     return {
       ok: true,
-      summary: draft
-        ? draft
-        : outcome.summary ?? `Hermes completed ${step.title}`
+      summary: draft ? draft : (outcome.summary ?? `Hermes completed ${step.title}`)
     }
   }
 }

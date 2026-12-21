@@ -5,6 +5,59 @@ import { AgentRuntime, createStaticPlanner, type AgentPlanner } from '../agentRu
 const okExecutor = async () => ({ ok: true })
 
 describe('AgentRuntime (Phase 2 minimal loop)', () => {
+  it('never reports completion if the terminal snapshot fails', async () => {
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'complete' }]),
+      executor: okExecutor,
+      store: {
+        create() {},
+        appendEvent() {},
+        save(task) {
+          if (task.state === 'COMPLETED') throw new Error('disk full')
+        }
+      }
+    })
+    const result = await runtime.run('terminal checkpoint')
+    expect(result.task.state).toBe('FAILED')
+    expect(result.events.some((event) => event.to === 'COMPLETED')).toBe(false)
+  })
+
+  it('retains successful steps and their outputs across retries', async () => {
+    const calls: string[] = []
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'first' }, { title: 'second' }]),
+      executor: async ({ step, attempt }) => {
+        calls.push(step.title)
+        return { ok: step.title === 'first' || attempt > 0, summary: step.title }
+      }
+    })
+    const result = await runtime.run('resume')
+    expect(calls).toEqual(['first', 'second', 'second'])
+    expect(result.task.result).toBe('first\n\nsecond')
+    expect(result.task.lastError).toBeUndefined()
+    expect(result.events.filter((e) => e.type === 'step.updated' && e.message === 'completed')).toHaveLength(2)
+  })
+
+  it('never dispatches a step when its running checkpoint cannot be saved', async () => {
+    let calls = 0
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'needs checkpoint' }]),
+      store: {
+        create() {},
+        appendEvent() {},
+        save(task) {
+          if (task.plan?.steps[0].status === 'running') throw new Error('disk full')
+        }
+      },
+      executor: async () => {
+        calls++
+        return { ok: true }
+      }
+    })
+    const result = await runtime.run('stop before effect')
+    expect(calls).toBe(0)
+    expect(result.task.state).toBe('FAILED')
+  })
   it('plans, executes all steps and completes', async () => {
     const events: string[] = []
     const runtime = new AgentRuntime({

@@ -20,6 +20,8 @@ export interface AgentTaskView {
 }
 
 export interface AgentTaskRecoverySummary {
+  readonly backend?: AgentTaskRecord['backend']
+  readonly running?: boolean
   readonly id: string
   readonly goal: string
   readonly state: AgentTaskRecord['state']
@@ -33,10 +35,12 @@ export interface AgentTaskRecoverySummary {
 }
 
 export interface AgentTaskStartInput {
+  readonly background?: boolean
   readonly goal: string
   readonly backend: 'local' | 'hermes' | 'model'
   readonly maxAttempts?: number
   readonly model?: string
+  readonly providerId?: string
   readonly gatewayUrl?: string
   readonly apiKey?: string
   readonly steps?: readonly string[]
@@ -52,11 +56,13 @@ export const agentTaskRequestSchemas = {
       .object({
         goal: z.string().trim().min(1).max(4000),
         backend: z.enum(['local', 'hermes', 'model']),
+        background: z.boolean().optional(),
         maxAttempts: z.number().int().min(1).max(10).optional(),
         model: z.string().min(1).optional(),
+        providerId: z.string().trim().min(1).max(256).optional(),
         gatewayUrl: z.string().min(1).optional(),
         apiKey: z.string().optional(),
-        steps: z.array(z.string().trim().min(1)).min(1).optional()
+        steps: z.array(z.string().trim().min(1).max(4000)).min(1).max(100).optional()
       })
       .strict(),
     output: z.custom<AgentTaskView>()
@@ -70,7 +76,13 @@ export const agentTaskRequestSchemas = {
       .object({
         taskId: z.string().min(1),
         /** Run the resumed task through the WSL Hermes ACP bridge instead of the local tool executor. */
-        useHermes: z.boolean().optional()
+        useHermes: z.boolean().optional(),
+        background: z.boolean().optional(),
+        confirmStepIds: z.array(z.string().min(1)).max(100).optional(),
+        providerId: z.string().trim().min(1).max(256).optional(),
+        gatewayUrl: z.string().min(1).optional(),
+        model: z.string().min(1).optional(),
+        apiKey: z.string().optional()
       })
       .strict(),
     output: z.custom<AgentTaskView>()

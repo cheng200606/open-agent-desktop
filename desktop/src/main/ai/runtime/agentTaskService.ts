@@ -16,17 +16,17 @@ import path from 'node:path'
 
 import { application } from '@application'
 import { loggerService } from '@logger'
-import { createAgentTask } from '@shared/ai/runtime/agentTask'
-import { AgentTaskStore } from '@shared/ai/runtime/agentTaskStore'
+import { createAgentTask, transitionAgentTask } from '@shared/ai/runtime/agentTask'
 import type { AgentTaskEvent, AgentTaskRecord } from '@shared/ai/runtime/agentTask'
+import { AgentTaskStore } from '@shared/ai/runtime/agentTaskStore'
 import type { AgentTaskRecoverySummary, AgentTaskStartInput } from '@shared/ipc/schemas/agentTask'
 
 import { createCoreAgentEventObserver } from '../core'
-import { AgentRuntime, type AgentPlanner, type AgentReflector, type AgentStepExecutor } from './agentRuntime'
+import { AgentRuntime, type AgentPlanner, type AgentStepExecutor } from './agentRuntime'
 import { createHermesExecutor, createHermesPlanner, type HermesRuntimeAdapterOptions } from './hermesRuntimeAdapter'
 import { createExplicitStepPlanner, createCoreToolExecutor } from './localToolRuntime'
 import {
-  createModelPlanner,
+  type ChatCompletionFn, createModelPlanner,
   createModelReflector,
   createModelStepExecutor,
   createOpenAiCompatibleChat
@@ -40,7 +40,11 @@ export interface AgentTaskExecutorOverride {
   readonly maxAttempts?: number
 }
 
-export interface AgentTaskResumeOptions {
+export interface AgentTaskResumeOptions extends Pick<
+  AgentTaskStartInput,
+  'providerId' | 'model' | 'gatewayUrl' | 'apiKey' | 'background'
+> {
+  readonly confirmStepIds?: readonly string[]
   /** Route execution through the WSL Hermes ACP bridge instead of the local tool executor. */
   readonly useHermes?: boolean
   /** Explicit Hermes bridge options; defaults to the Task Workbench runtime bridge. */
@@ -87,12 +91,7 @@ function summarize(task: AgentTaskRecord): AgentTaskRecoverySummary {
 function defaultPlannerFor(task: AgentTaskRecord): AgentPlanner {
   if (task.plan && task.plan.steps.length > 0) {
     const persistedPlan = task.plan
-    return ({ goal }) => ({
-      id: `plan-${Date.now().toString(36)}`,
-      goal,
-      createdAt: new Date().toISOString(),
-      steps: persistedPlan.steps.map((step) => ({ ...step, status: 'pending' as const }))
-    })
+    return () => persistedPlan
   }
   return createExplicitStepPlanner([{ title: `resume ${task.goal}` }])
 }
@@ -150,7 +149,7 @@ export class DesktopAgentTaskService implements AgentTaskService {
     this.recoverInterrupted()
     return this.store
       .list()
-      .map(summarize)
+      .map((task) => ({ ...summarize(task), backend: task.backend, running: this.isRunning(task.id) }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   }
 
@@ -171,7 +170,7 @@ export class DesktopAgentTaskService implements AgentTaskService {
     const workbench = getTaskWorkbenchRuntime()
     await workbench.ensureReady()
     const bridge = workbench.bridge
-    if (!bridge) {
+    if (!bridge || workbench.info.mode !== 'hermes' || workbench.info.isolation?.status !== 'passed') {
       throw new Error('Hermes runtime is not ready. Complete WSL Hermes configuration and isolation checks first.')
     }
     const cwd = path.join(this.baseDir, 'hermes-workspaces', existing.id)
@@ -184,81 +183,112 @@ export class DesktopAgentTaskService implements AgentTaskService {
     }
   }
 
+  private async modelConfig(input: AgentTaskResumeOptions) {
+    if(input.providerId !== undefined){
+      if(!input.model || input.gatewayUrl !== undefined || input.apiKey !== undefined) throw new Error('Configured models cannot override gateway or credentials')
+      const { configuredTaskModel } = await import('./configuredTaskModel')
+      return configuredTaskModel(input.providerId,input.model)
+    }
+    if (!input.gatewayUrl?.trim() || !input.model?.trim())
+      throw new Error('Model backend requires gatewayUrl and model')
+    const chat = createOpenAiCompatibleChat({ baseUrl: input.gatewayUrl, model: input.model, apiKey: input.apiKey })
+    const endpointHash = crypto
+      .createHash('sha256')
+      .update(new URL(input.gatewayUrl).href.replace(/\/+$/, ''))
+      .digest('hex')
+    return { chat, endpointHash, model: input.model }
+  }
+
   private async resolvePlan(
     existing: AgentTaskRecord,
     override: AgentTaskExecutorOverride,
-    options: AgentTaskResumeOptions
-  ): Promise<{ planner: AgentPlanner; executor: AgentStepExecutor; reflector?: AgentReflector }> {
-    const planner = override.planner ?? (options.useHermes || options.hermes ? createHermesPlanner() : defaultPlannerFor(existing))
-    let executor = override.executor
-    if (!executor) {
-      if (options.useHermes || options.hermes) {
-        executor = createHermesExecutor(await this.resolveHermesOptions(existing, options))
-      } else {
-        executor = createCoreToolExecutor()
+    options: AgentTaskResumeOptions,
+    signal: AbortSignal, chat?: ChatCompletionFn
+  ) {
+    const saved = existing.plan?.steps.length ? defaultPlannerFor(existing) : undefined
+    if (existing.backend === 'model') {
+      if (!chat) throw new Error('Missing model connection')
+      return {
+        planner: saved ?? createModelPlanner(chat),
+        executor: createModelStepExecutor(chat),
+        reflector: createModelReflector(chat)
       }
     }
-    return { planner, executor }
+    const hermes = existing.backend === 'hermes' || (!existing.backend && (options.useHermes || options.hermes))
+    const planner = override.planner ?? saved ?? (hermes ? createHermesPlanner() : defaultPlannerFor(existing))
+    let executor = override.executor
+    if (!executor && hermes) {
+      const config = await this.resolveHermesOptions(existing, options)
+      const prior = config.sessionInput?.signal
+      executor = createHermesExecutor({
+        ...config,
+        sessionInput: { ...config.sessionInput, signal: prior ? AbortSignal.any([prior, signal]) : signal }
+      })
+    }
+    return { planner, executor: executor ?? createCoreToolExecutor(), reflector: undefined }
   }
 
-  /**
-   * Creates and immediately runs a new general Agent Task. Backends:
-   * - local: explicit step planner (or provided steps) + Core tool executor
-   * - model: model-backed planner/reflector/executor via an OpenAI-compatible gateway
-   * - hermes: existing WSL Hermes ACP bridge (requires verified isolation)
-   */
+  private launch(task: AgentTaskRecord, override: AgentTaskExecutorOverride, options: AgentTaskResumeOptions, chat?: ChatCompletionFn) {
+    const controller = this.beginRun(task.id)
+    const execute = async () => {
+      try {
+        const plan = await this.resolvePlan(task, override, options, controller.signal, chat)
+        const runtime = new AgentRuntime({
+          ...plan,
+          maxAttempts: override.maxAttempts ?? task.maxAttempts,
+          signal: controller.signal,
+          store: this.store,
+          onEvent: createCoreAgentEventObserver({ taskId: task.id })
+        })
+        return (await runtime.run(task.goal, task)).task
+      } catch (error) {
+        const current = this.store.get(task.id) ?? task
+        const failure = transitionAgentTask(
+          current,
+          controller.signal.aborted ? 'CANCELLED' : 'FAILED',
+          new Date().toISOString(),
+          'Could not start or persist the task. Check the selected backend.'
+        )
+        if (failure.event) {
+          this.store.save(failure.record)
+          this.store.appendEvent(task.id, failure.event)
+        }
+        if (!options.background && !controller.signal.aborted) throw error
+        return failure.record
+      } finally {
+        this.endRun(task.id, controller)
+      }
+    }
+    const finished = execute()
+    if (!options.background) return finished
+    void finished.catch(() => logger.error('Could not persist background task', { taskId: task.id }))
+    return Promise.resolve(task)
+  }
+
   async start(input: AgentTaskStartInput): Promise<AgentTaskRecord> {
     this.recoverInterrupted()
     const goal = input.goal.trim()
-    const task = createAgentTask({
-      id: `agent-${crypto.randomUUID()}`,
-      goal,
-      maxAttempts: input.maxAttempts ?? 3
-    })
-    this.store.create(task)
-
-    let planner: AgentPlanner
-    let executor: AgentStepExecutor
-    let reflector: AgentReflector | undefined
-
-    if (input.backend === 'model') {
-      if (!input.gatewayUrl || !input.model) {
-        throw new Error('Model backend requires gatewayUrl and model')
-      }
-      const chat = createOpenAiCompatibleChat({
-        baseUrl: input.gatewayUrl,
-        model: input.model,
-        ...(input.apiKey ? { apiKey: input.apiKey } : {})
+    if (!goal) throw new Error('A task goal is required')
+    if (input.backend !== 'model' && input.providerId !== undefined) throw new Error('Invalid model backend')
+    const config = input.backend === 'model' ? await this.modelConfig(input) : undefined
+    const task: AgentTaskRecord = {
+      ...createAgentTask({
+        id: 'agent-' + crypto.randomUUID(),
+        goal,
+        maxAttempts: Math.min(input.maxAttempts ?? 3, 3)
+      }),
+      backend: input.backend,
+      ...(config ? { providerId: input.providerId, model: config.model, endpointHash: config.endpointHash } : {})
+    }
+    if (input.backend === 'local') {
+      const plan = await createExplicitStepPlanner((input.steps ?? [goal]).map((title) => ({ title })))({
+        goal,
+        attempt: 0
       })
-      planner = createModelPlanner(chat)
-      executor = createModelStepExecutor(chat)
-      reflector = createModelReflector(chat)
-    } else if (input.backend === 'hermes') {
-      planner = createHermesPlanner()
-      executor = createHermesExecutor(await this.resolveHermesOptions(task, { useHermes: true }))
-    } else {
-      planner = input.steps?.length
-        ? createExplicitStepPlanner(input.steps.map((title) => ({ title })))
-        : createExplicitStepPlanner([{ title: `work on ${goal}` }])
-      executor = createCoreToolExecutor()
+      return this.launch(this.store.create({ ...task, plan }), {}, input)
     }
-
-    const controller = this.beginRun(task.id)
-    const runtime = new AgentRuntime({
-      planner,
-      executor,
-      ...(reflector ? { reflector } : {}),
-      maxAttempts: task.maxAttempts,
-      signal: controller.signal,
-      store: this.store,
-      onEvent: createCoreAgentEventObserver({ taskId: task.id })
-    })
-    try {
-      const result = await runtime.run(goal, task)
-      return result.task
-    } finally {
-      this.endRun(task.id, controller)
-    }
+    this.store.create(task)
+    return this.launch(task, {}, input, config?.chat)
   }
 
   async resume(
@@ -267,31 +297,30 @@ export class DesktopAgentTaskService implements AgentTaskService {
     options: AgentTaskResumeOptions = {}
   ): Promise<AgentTaskRecord> {
     this.recoverInterrupted()
+    const config = options.providerId !== undefined || options.gatewayUrl !== undefined ? await this.modelConfig(options) : undefined
     const existing = this.store.get(taskId)
-    if (!existing) throw new Error(`Agent task not found: ${taskId}`)
-    if (existing.state === 'COMPLETED' || existing.state === 'FAILED' || existing.state === 'CANCELLED') {
-      throw new Error(`Agent task ${taskId} is already terminal (${existing.state})`)
+    if (!existing) throw new Error('Agent task not found: ' + taskId)
+    if (this.isRunning(taskId)) throw new Error('Agent task is already running')
+    if (['COMPLETED', 'FAILED', 'CANCELLED'].includes(existing.state))
+      throw new Error('Agent task is already terminal (' + existing.state + ')')
+    if (existing.state !== 'PAUSED' && existing.state !== 'PENDING')
+      throw new Error('Agent task cannot be resumed from state ' + existing.state)
+    if (existing.backend && options.useHermes && existing.backend !== 'hermes')
+      throw new Error('Cannot switch the original backend')
+    if (existing.backend === 'model') {
+      if (!config || options.providerId !== existing.providerId) throw new Error('Use the original model and gateway to resume')
+      if (config.endpointHash !== existing.endpointHash || config.model !== existing.model)
+        throw new Error('Use the original model and gateway to resume')
     }
-    if (existing.state !== 'PAUSED' && existing.state !== 'PENDING') {
-      throw new Error(`Agent task ${taskId} cannot be resumed from state ${existing.state}`)
-    }
-
-    const controller = this.beginRun(taskId)
-    const { planner, executor } = await this.resolvePlan(existing, override, options)
-    const runtime = new AgentRuntime({
-      planner,
-      executor,
-      maxAttempts: override.maxAttempts ?? existing.maxAttempts,
-      signal: controller.signal,
-      store: this.store,
-      onEvent: createCoreAgentEventObserver({ taskId })
-    })
-    try {
-      const result = await runtime.run(existing.goal, existing)
-      return result.task
-    } finally {
-      this.endRun(taskId, controller)
-    }
+    const unknown =
+      existing.plan?.steps
+        .filter((step) => step.status === 'running' || step.status === 'failed')
+        .map((step) => step.id) ?? []
+    const confirmed = options.confirmStepIds ?? []
+    if (unknown.length !== confirmed.length || unknown.some((id) => !confirmed.includes(id)))
+      throw new Error('Confirm interrupted steps before resuming')
+    if (existing.backend !== 'model' && config) throw new Error('Cannot switch the original backend')
+    return this.launch(existing, override, options, config?.chat)
   }
 }
 

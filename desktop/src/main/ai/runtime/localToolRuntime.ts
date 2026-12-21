@@ -43,8 +43,8 @@ export function createExplicitStepPlanner(steps: readonly LocalToolPlanStep[]): 
 
 /**
  * Executor that runs a step via the unified Core tool dispatcher when the step
- * names a registered tool. Steps without a tool are treated as no-op manual
- * steps and complete successfully (useful for planning/verification steps).
+ * names a registered tool. Manual steps produce an unchecked Markdown list
+ * so completing a local preview never marks the underlying work done.
  */
 export function createCoreToolExecutor(
   options: {
@@ -53,7 +53,16 @@ export function createCoreToolExecutor(
   } = {}
 ): AgentStepExecutor {
   return async ({ step }) => {
-    if (!step.toolName) return { ok: true, summary: 'no-op step' }
+    if (!step.toolName) {
+      const items = step.title
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+      return {
+        ok: true,
+        summary: items.map((line) => '- [ ] ' + line.replace(/^[-*+]\s+(?:\[[ xX]\]\s+)?/, '')).join('\n')
+      }
+    }
     const input = options.stepInputs?.[step.id] ?? options.stepInputs?.[step.toolName] ?? {}
     const result = await dispatchCoreTool(step.toolName, input)
     try {

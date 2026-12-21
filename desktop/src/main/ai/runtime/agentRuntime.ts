@@ -22,11 +22,13 @@ import {
 } from '@shared/ai/runtime/agentTask'
 
 export type AgentPlanner = (input: {
+  readonly signal?: AbortSignal
   readonly goal: string
   readonly attempt: number
 }) => Promise<AgentPlan> | AgentPlan
 
 export type AgentStepExecutor = (input: {
+  readonly signal?: AbortSignal
   readonly task: AgentTaskRecord
   readonly plan: AgentPlan
   readonly step: AgentStep
@@ -34,6 +36,7 @@ export type AgentStepExecutor = (input: {
 }) => Promise<{ readonly ok: boolean; readonly summary?: string }>
 
 export type AgentReflector = (input: {
+  readonly signal?: AbortSignal
   readonly task: AgentTaskRecord
   readonly attempt: number
   readonly error?: string
@@ -71,6 +74,8 @@ function stepId(index: number): string {
   return `step-${index + 1}`
 }
 
+class CheckpointError extends Error {}
+
 export class AgentRuntime {
   private readonly now: () => string
   private readonly generateTaskId: () => string
@@ -98,17 +103,18 @@ export class AgentRuntime {
     }
   }
 
-  private notify(task: AgentTaskRecord): void {
+  private notify(task: AgentTaskRecord, required = false): void {
+    try {
+      this.options.store?.save(task)
+    } catch {
+      if (required)
+        throw new CheckpointError('Could not save task checkpoint. Inspect the previous outcome before retrying.')
+    }
     this.currentTask = task
     try {
       this.options.onTaskChange?.(task)
     } catch {
       // Observers must never break runtime execution.
-    }
-    try {
-      this.options.store?.save(task)
-    } catch {
-      // Persistence failures must not break runtime execution.
     }
   }
 
@@ -119,6 +125,8 @@ export class AgentRuntime {
     message?: string
   ): AgentTaskRecord {
     const result = transitionAgentTask(task, next, this.now(), message)
+    // A completion event must never precede a durable terminal snapshot.
+    if (result.event && next === 'COMPLETED') this.notify(result.record, true)
     // Keep the observer's task snapshot in sync with the transition before emitting,
     // so observers reading task.state see the new state, not the previous one.
     this.currentTask = result.record
@@ -143,11 +151,7 @@ export class AgentRuntime {
       })
     this.currentTaskId = task.id
     if (!existing) {
-      try {
-        this.options.store?.create(task)
-      } catch {
-        // Persistence failures must not break runtime execution.
-      }
+      this.options.store?.create(task)
     }
     this.notify(task)
 
@@ -162,7 +166,12 @@ export class AgentRuntime {
         return { task, events, succeeded: false, attempts: task.attempt }
       }
       try {
-        const plan = await this.options.planner({ goal, attempt: task.attempt })
+        const signal = this.options.signal
+        const plan = task.plan?.steps.some((step) => step.status === 'completed' || step.status === 'skipped')
+          ? task.plan
+          : await this.options.planner({ goal, attempt: task.attempt, signal })
+        if (!plan.steps.length || new Set(plan.steps.map((step) => step.id)).size !== plan.steps.length)
+          throw new Error('Invalid or duplicate plan steps')
         task = attachAgentPlan(task, plan, this.now())
         this.emit(events, { type: 'plan.updated', at: this.now(), message: `${plan.steps.length} steps` })
         this.notify(task)
@@ -171,17 +180,22 @@ export class AgentRuntime {
 
         let stepFailure: string | undefined
         for (const initial of plan.steps) {
+          if (initial.status === 'completed' || initial.status === 'skipped') continue
           if (this.options.signal?.aborted) {
             task = this.transition(task, 'CANCELLED', events, 'cancelled by request')
             this.notify(task)
             return { task, events, succeeded: false, attempts: task.attempt }
           }
           const step = initial
-          task = updateAgentStep(task, step.id, 'running', this.now()).record
-          this.notify(task)
-          const outcome = await this.options.executor({ task, plan, step, attempt: task.attempt })
+          const started = updateAgentStep(task, step.id, 'running', this.now())
+          task = started.record
+          this.notify(task, true)
+          if (started.event) this.emit(events, started.event)
+          const outcome = await this.options.executor({ task, plan, step, attempt: task.attempt, signal })
+          signal?.throwIfAborted()
           if (outcome.ok) {
-            task = updateAgentStep(task, step.id, 'completed', this.now()).record
+            const completed = updateAgentStep(task, step.id, 'completed', this.now())
+            task = completed.record
             if (outcome.summary?.trim()) {
               const summary = outcome.summary.trim()
               task = {
@@ -189,11 +203,15 @@ export class AgentRuntime {
                 result: task.result ? `${task.result}\n\n${summary}` : summary
               }
             }
-            this.notify(task)
+            this.notify(task, true)
+            if (completed.event) this.emit(events, completed.event)
             continue
           }
-          const message = outcome.summary ?? 'step failed'
-          task = updateAgentStep(task, step.id, 'failed', this.now()).record
+          const message = outcome.summary?.trim() || 'step failed'
+          const failed = updateAgentStep(task, step.id, 'failed', this.now())
+          task = failed.record
+          this.notify(task, true)
+          if (failed.event) this.emit(events, failed.event)
           stepFailure = message
           break
         }
@@ -205,15 +223,24 @@ export class AgentRuntime {
             this.notify(task)
             return { task, events, succeeded: false, attempts: task.attempt }
           }
-          task = this.transition(task, 'COMPLETED', events)
-          this.notify(task)
+          task = this.transition({ ...task, lastError: undefined }, 'COMPLETED', events)
           return { task, events, succeeded: true, attempts: task.attempt + 1 }
         }
         lastError = stepFailure
       } catch (error) {
         lastError = error instanceof Error ? error.message : String(error)
+        if (error instanceof CheckpointError) {
+          task = this.transition(task, 'FAILED', events, lastError)
+          this.notify(task)
+          return { task, events, succeeded: false, attempts: task.attempt }
+        }
       }
 
+      if (this.options.signal?.aborted) {
+        task = this.transition(task, 'CANCELLED', events, 'cancelled by request')
+        this.notify(task)
+        return { task, events, succeeded: false, attempts: task.attempt }
+      }
       task = recordAgentAttemptFailure(task, lastError ?? 'unknown error', this.now())
       this.emit(events, {
         type: 'task.error',
@@ -223,9 +250,16 @@ export class AgentRuntime {
       })
 
       let reflected: { readonly shouldRetry: boolean; readonly note?: string }
-      if (this.options.reflector) {
+      if (task.plan?.steps.some((step) => step.toolName && (step.status === 'running' || step.status === 'failed'))) {
+        reflected = { shouldRetry: false }
+      } else if (this.options.reflector && canRetryAgent(task)) {
         try {
-          reflected = await this.options.reflector({ task, attempt: task.attempt, error: lastError })
+          reflected = await this.options.reflector({
+            task,
+            attempt: task.attempt,
+            error: lastError,
+            signal: this.options.signal
+          })
         } catch (error) {
           // A reflector failure (e.g. the same gateway outage that failed the step) must not
           // escape run(): treat it as "do not retry" and preserve the original error.
@@ -238,6 +272,7 @@ export class AgentRuntime {
         reflected = { shouldRetry: canRetryAgent(task) }
       }
 
+      if (this.options.signal?.aborted) continue
       if (!reflected.shouldRetry || !canRetryAgent(task)) {
         task = this.transition(task, 'FAILED', events, lastError)
         this.notify(task)

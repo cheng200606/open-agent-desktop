@@ -16,7 +16,9 @@ function fakeBridge() {
           return { draft: `done:${prompt}` }
         },
         async cancel() {},
-        async close() {}
+        async close() {
+          events.push('closed')
+        }
       }
     }
   }
@@ -38,7 +40,8 @@ describe('Hermes ACP runtime adapter', () => {
     const result = await runtime.run('summarize')
     expect(result.succeeded).toBe(true)
     expect(result.task.state).toBe('COMPLETED')
-    expect(events).toHaveLength(1)
+    expect(events).toHaveLength(2)
+    expect(events[1]).toBe('closed')
     expect(events[0]).toContain('summarize')
     expect(events[0]).toContain('agent-result.md')
     // The Hermes draft is surfaced as the task result for review.

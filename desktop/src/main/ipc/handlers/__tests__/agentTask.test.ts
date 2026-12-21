@@ -25,6 +25,69 @@ afterEach(() => {
 })
 
 describe('DesktopAgentTaskService recovery', () => {
+  it('limits rate-limited requests and binds recovery to the original gateway without storing credentials', async () => {
+    const service = new DesktopAgentTaskService({ baseDir: tempDir() })
+    const originalFetch = globalThis.fetch
+    let requests = 0
+    globalThis.fetch = async () => {
+      requests++
+      return new Response('private body', { status: 429, headers: { 'Retry-After': '0' } })
+    }
+    try {
+      const settings = { gatewayUrl: 'https://gateway.invalid/v1', model: 'fake-model', apiKey: 'private-key' }
+      const task = await service.start({ goal: 'limited', backend: 'model', ...settings })
+      expect(requests).toBe(3)
+      expect(task.state).toBe('FAILED')
+      expect(JSON.stringify(service.get(task.id))).not.toMatch(/private|gateway\.invalid/)
+      service.store.save({ ...task, state: 'PAUSED' })
+      await expect(
+        service.resume(task.id, {}, { ...settings, gatewayUrl: 'https://other.invalid/v1' })
+      ).rejects.toThrow(/original model/)
+      await expect(service.resume(task.id, {}, { ...settings, model: 'other' })).rejects.toThrow(/original model/)
+      expect(requests).toBe(3)
+      expect(service.isRunning(task.id)).toBe(false)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+  it('keeps completed results and requires confirmation of an interrupted step', async () => {
+    const service = new DesktopAgentTaskService({ baseDir: tempDir() })
+    const at = new Date().toISOString()
+    service.store.create({
+      id: 'partial',
+      goal: 'resume task',
+      state: 'PAUSED',
+      backend: 'local',
+      attempt: 0,
+      maxAttempts: 3,
+      createdAt: at,
+      updatedAt: at,
+      result: 'saved result',
+      plan: {
+        id: 'plan',
+        goal: 'resume task',
+        createdAt: at,
+        steps: [
+          { id: 'one', title: 'finished', status: 'completed' },
+          { id: 'two', title: 'unknown', status: 'running' },
+          { id: 'three', title: 'later', status: 'pending' }
+        ]
+      }
+    })
+    const calls: string[] = []
+    const override = {
+      executor: async ({ step }: { step: { id: string } }) => {
+        calls.push(step.id)
+        return { ok: true, summary: step.id }
+      }
+    }
+    await expect(service.resume('partial', override)).rejects.toThrow(/confirm/i)
+    await expect(service.resume('partial', override, { confirmStepIds: ['one'] })).rejects.toThrow(/confirm/i)
+    expect(calls).toEqual([])
+    const result = await service.resume('partial', override, { confirmStepIds: ['two'] })
+    expect(calls).toEqual(['two', 'three'])
+    expect(result.result).toBe('saved result\n\ntwo\n\nthree')
+  })
   it('recovers interrupted tasks to PAUSED, lists them and resumes with the same id', async () => {
     const dir = tempDir()
     const store = new AgentTaskStore({ baseDir: dir })
@@ -64,6 +127,7 @@ describe('DesktopAgentTaskService recovery', () => {
     })
     const turns: string[] = []
     const bridge = {
+      async closeLease() {},
       async acquireSession() {
         return { key: 'k1', runtime: 'hermes', model: 'm', workspaceId: 'w', projectId: 'p', session: {}, alive: true }
       },
@@ -144,6 +208,7 @@ describe('DesktopAgentTaskService.start', () => {
     const dir = tempDir()
     const service = new DesktopAgentTaskService({ baseDir: dir })
     const task = await service.start({ goal: 'local start', backend: 'local', steps: ['first', 'second'] })
+    expect(task.result).toBe('- [ ] first\n\n- [ ] second')
     expect(task.state).toBe('COMPLETED')
     expect(task.plan?.steps.map((step) => step.status)).toEqual(['completed', 'completed'])
     expect(service.get(task.id).task?.state).toBe('COMPLETED')
@@ -160,8 +225,7 @@ describe('DesktopAgentTaskService.start', () => {
       JSON.stringify({ choices: [{ message: { content: 'final conclusion' } }] })
     ]
     let index = 0
-    globalThis.fetch = async () =>
-      new Response(responses[Math.min(index++, responses.length - 1)], { status: 200 })
+    globalThis.fetch = async () => new Response(responses[Math.min(index++, responses.length - 1)], { status: 200 })
     try {
       const task = await service.start({
         goal: 'model start',
@@ -179,6 +243,7 @@ describe('DesktopAgentTaskService.start', () => {
   it('rejects a model task without gateway/model configuration', async () => {
     const service = new DesktopAgentTaskService({ baseDir: tempDir() })
     await expect(service.start({ goal: 'bad', backend: 'model' })).rejects.toThrow(/gatewayUrl and model/i)
+    expect(service.list()).toEqual([])
   })
 })
 

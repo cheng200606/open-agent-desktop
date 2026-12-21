@@ -94,3 +94,7 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 **2026-12-21 Phase 2 Step 2（续 T33）**：新增 `modelPlanner.ts`（OpenAI-compatible Planner/Reflector/Executor：429/5xx 退避重试、尊重 Retry-After、错误只暴露 HTTP 状态码、取消信号），`agent_task.start` IPC + `DesktopAgentTaskService.start`（local/model/hermes 三后端），`AgentTaskRecoveryPanel` 新任务编辑区；`AgentRuntime` 增加取消信号与 reflector 抛错隔离。新增/扩充测试：modelPlanner 8、agentRuntime 8、agentTask 8、recoveryPanel 3 全部通过；本地假网关 model 后端真 HTTP 闭环 1 passed；WorkBuddy 网关 429 配额下干净失败（非代码缺陷）。主进程聚焦 45 files/1181 passed、renderer 4、shared 26、lint 0/0、三组 typecheck 0、build 成功。详见 [T33](status/T33.md)。
 
 **2026-12-21 Phase 6 前置**：Agent Evaluator 指标从 4 项扩展到 8 项（新增 Tool Accuracy、Planning Quality、Memory Accuracy、Execution Cost、Safety Violations，安全违规强制判负），向后兼容；`agentEvaluator.test.ts` 5 passed。typecheck/lint/build 均通过。详见 [T33](status/T33.md)。
+
+## T34 · 2026-12-21
+
+[恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。

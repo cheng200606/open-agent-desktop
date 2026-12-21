@@ -56,6 +56,10 @@ export interface AgentPlan {
 }
 
 export interface AgentTaskRecord {
+  readonly backend?: 'local' | 'hermes' | 'model'
+  readonly providerId?: string
+  readonly model?: string
+  readonly endpointHash?: string
   readonly id: string
   readonly goal: string
   readonly state: AgentTaskState

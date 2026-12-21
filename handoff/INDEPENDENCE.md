@@ -41,3 +41,18 @@ pwsh -NoProfile -File ./scripts/Test-Independence.ps1 -RequireStandalone
 在 .m0/standalone-01 新建隔离副本，只从 desktop 的 git ls-files --cached --others --exclude-standard 复制工作树文件，不带旧 node_modules、dist、out、参考克隆或 Git 历史。git init 后沿用 env-m0.ps1 注入的工具链与本机缓存，设置 CI=true，pnpm install --offline --frozen-lockfile 退出 0，下载数 0。pnpm run build 退出 0，随后使用本机 .m0/electron 作为 ELECTRON_OVERRIDE_DIST_PATH，Electron SQLite 内存库可打开，taskWorkbench.test.ts 拒绝与批准回放 1 passed / 15.4s。日志在 .m0/ind-install.log、ind-build.log、ind-smoke.log。
 
 该副本取自 T25 中断输入复核增量之前，使用了本机工具链、依赖缓存和已有 Electron。仅证明桌面代码能脱离参考克隆构建并回放。全新机器安装、独立真实执行及更新机制仍待验证。
+
+## T34 · 离线归档与恢复
+
+2026-12-21 已在本机 Ubuntu x86_64、Python 3.14.4、bubblewrap 0.11.1 完成隔离迁移演练。以 Git 对象 89d051cef4283d8006fb52186e751282c05f9d42 导出源码，按固定 RECORD 清单校验并收集 5731 个依赖文件，排除工作树中的 .git、.hermes、.env 和 Python 缓存。解包后在断网的 bubblewrap 环境中只挂载新的运行时与系统 Python，隐藏原 /opt/openagent 路径。ACP 和 MCP stdio 导入通过，实际启动 acp_adapter.entry 并收到 initialize 协议版本 1。验证时不携带模型凭据。
+
+本次内部归档 .m0/hermes-local-3f5420ec43b24833bd5bd1a6d0b13ae1.tar.gz 共 195760210 字节。导出和 Windows 复算 SHA256 一致，归档时间戳会影响重新导出的摘要。归档不提交、不外发。仅接受自己导出且有可信摘要的归档，摘要校验不代表发行签名。
+
+~~~powershell
+# 只读校验本次归档，临时解包，退出后清理
+pwsh -NoProfile -File ./scripts/Restore-Hermes.ps1 -Archive ./.m0/hermes-local-3f5420ec43b24833bd5bd1a6d0b13ae1.tar.gz -ExpectedSha256 54192f29b8b4b8e5450e61d30ffc997aad41b4b2741e30314b3c50a9481c10be
+# 从符合固定版本的本机安装重新导出，使用输出的新路径与摘要
+pwsh -NoProfile -File ./scripts/Bundle-Hermes.ps1
+~~~
+
+Restore-Hermes.ps1 默认仅验证。显式传入 -Install 才会请求以 root 安装到 /opt/openagent，目标默认 Ubuntu，可用 -Distro 指定，已有路径一律拒绝覆盖。安装逻辑在临时目标目录验证过首次安装和重复拒绝，错误摘要被拒绝。没有改写实际安装。当前未在新发行版上运行完整模型任务。目标仍需 Linux x86_64、对应系统库、Python 3.14、bubblewrap 和 WSL。源码、Python 包及随附资源需在发布前逐项核对许可，尚未形成自动安装、升级、卸载与回退方案。严格独立检查仍返回 2。

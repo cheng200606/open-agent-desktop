@@ -1,6 +1,6 @@
 # Open Agent Desktop 开发交接
 
-先读[九阶段进度与证据](PROGRESS-v0.2.md)、[产品共识](DECISIONS.md)、[验收用例](ACCEPTANCE.md)和[独立化审计](INDEPENDENCE.md)。T00–T22 的历史分工保留在[排期](BACKLOG.md)。长期总路线图见 [docs/ROADMAP.md](../docs/ROADMAP.md)，Phase 0 现场审计交付物见 [docs/phase0/](../docs/phase0/01-project-audit.md)。真实任务仍依赖另装的 WSL Hermes，下一优先项是可复现的独立部署和 T25 长任务恢复。
+先读[九阶段进度与证据](PROGRESS-v0.2.md)、[产品共识](DECISIONS.md)、[验收用例](ACCEPTANCE.md)和[独立化审计](INDEPENDENCE.md)。T00–T22 的历史分工保留在[排期](BACKLOG.md)。长期总路线图见 [docs/ROADMAP.md](../docs/ROADMAP.md)，Phase 0 现场审计交付物见 [docs/phase0/](../docs/phase0/01-project-audit.md)。最新验证见 [T34 任务恢复与迁移演练](status/T34.md)。真实任务仍依赖另装的 WSL Hermes，下一优先项是独立部署、统一权限与模型配置。
 
 ## 可直接用于新会话的任务说明
 
@@ -38,4 +38,3 @@ pnpm run build:agent-runtimes
 ~~~
 
 在根目录另开终端运行 pwsh -NoProfile -File ./Start-M0.ps1。当前脚本复用 .m0/profile。自动测试另建临时 CS_DEV_PROFILE_ROOT，勿与日常窗口并发使用同一配置。Node 26.15.1、pnpm 12.6.0、Electron 45.8.2。个人系统 Node 24 不适用。真实网关复测会向上游发送请求，仅在任务明确授权且使用合成数据时运行。当前文档列出的检查命令是接手步骤，并非本次新跑的测试。
-
