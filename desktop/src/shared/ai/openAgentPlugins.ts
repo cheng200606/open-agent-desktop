@@ -11,6 +11,22 @@ export interface OpenAgentPluginToolDescriptor {
   readonly description: string
   /** Optional JSON Schema for the tool input; shown in the plugin page. */
   readonly inputSchema?: Record<string, unknown>
+  /**
+   * Explicitly expose this tool to a Hermes task. Both flags are required:
+   * `readOnly` is a developer contract (not a security sandbox), while
+   * `taskCallable` is the separate opt-in for model-initiated invocation.
+   */
+  readonly taskCallable?: boolean
+  readonly readOnly?: boolean
+}
+
+/** A namespaced, read-only tool that may cross the per-task plugin bridge. */
+export interface OpenAgentTaskToolDescriptor {
+  readonly name: string
+  readonly pluginId: string
+  readonly toolName: string
+  readonly description: string
+  readonly inputSchema: Record<string, unknown>
 }
 
 export interface OpenAgentPluginManifest {

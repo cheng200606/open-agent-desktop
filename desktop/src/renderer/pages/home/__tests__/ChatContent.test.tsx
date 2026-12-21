@@ -392,10 +392,12 @@ describe('ChatContent', () => {
     expect(screen.getByText(dividerLabel)).toBeInTheDocument()
     expect(screen.queryByRole('separator')).toBeNull()
 
-    MockUseCacheUtils.setSharedCacheValue('topic.stream.statuses.topic-1', {
-      status: 'streaming',
-      activeExecutions: [],
-      awaitingApprovalAnchors: []
+    act(() => {
+      MockUseCacheUtils.setSharedCacheValue('topic.stream.statuses.topic-1', {
+        status: 'streaming',
+        activeExecutions: [],
+        awaitingApprovalAnchors: []
+      })
     })
     rerender(<ChatContent topic={topic} assistantContext={assistantContext} />)
     expect(screen.queryByText(dividerLabel)).toBeNull()

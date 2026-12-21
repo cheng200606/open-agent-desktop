@@ -18,11 +18,17 @@ import { runtimeId } from '@cherrystudio/agent-runtime'
 import { connectAcpStdio, type AcpDesktopEvents } from '@cherrystudio/agent-runtime-acp/v1'
 import { hermesAcpAdapter } from '@cherrystudio/agent-runtime-hermes-acp'
 import { hermesCli } from '@cherrystudio/agent-runtime-hermes-acp/cli'
-
 import { loggerService } from '@logger'
 
-import { RuntimeBridgeError, type StartSessionInput, type TaskAcpSession, type TaskAcpTransport, type RuntimeTurnEvent } from '../runtime/acp/taskAcpBridge'
+import {
+  RuntimeBridgeError,
+  type StartSessionInput,
+  type TaskAcpSession,
+  type TaskAcpTransport,
+  type RuntimeTurnEvent
+} from '../runtime/acp/taskAcpBridge'
 import type { ResolvedHermesSettings } from './taskWorkbenchConfig'
+import { startGatewayRelay, type GatewayRelayHandle } from './wslGatewayRelay'
 import {
   cleanupSandboxWorkDir,
   getWslHostIp,
@@ -32,7 +38,6 @@ import {
   sandboxArgs,
   WSL_PYTHON
 } from './wslHermesSandbox'
-import { startGatewayRelay, type GatewayRelayHandle } from './wslGatewayRelay'
 
 const logger = loggerService.withContext('WslHermesTransport')
 
@@ -105,7 +110,12 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
 
     const { signal } = input
     signal?.throwIfAborted()
-    const settings = await withTimeout(Promise.resolve(this.resolveSettings()), 10_000, 'Hermes configuration timed out', signal)
+    const settings = await withTimeout(
+      Promise.resolve(this.resolveSettings()),
+      10_000,
+      'Hermes configuration timed out',
+      signal
+    )
     const distro = settings.wslDistro
     const tag = `task-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
     const expectedOutputPath = `/work/${outputName}`
@@ -243,9 +253,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         exited = true
         if (!closed) {
           try {
-            client?.close(
-              new Error(`Hermes ACP process exited (code ${code ?? 'unknown'})`)
-            )
+            client?.close(new Error(`Hermes ACP process exited (code ${code ?? 'unknown'})`))
           } catch {
             // ignore
           }
@@ -273,7 +281,9 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         try {
           currentOnEvent?.({
             kind: 'tool',
-            summary: allowed ? `沙箱拒绝写入（缺少允许选项）：${title}` : `拒绝沙箱内非目标写入：${title || '未知请求'}`,
+            summary: allowed
+              ? `沙箱拒绝写入（缺少允许选项）：${title}`
+              : `拒绝沙箱内非目标写入：${title || '未知请求'}`,
             tool: { name: 'write_file', status: 'denied' }
           })
         } catch {
@@ -293,7 +303,11 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
           tool: (id: string, patch: Record<string, unknown>) => {
             const statusRaw = String(patch.status ?? '')
             const status: 'started' | 'completed' | 'denied' =
-              statusRaw === 'completed' ? 'completed' : statusRaw === 'failed' || statusRaw === 'denied' ? 'denied' : 'started'
+              statusRaw === 'completed'
+                ? 'completed'
+                : statusRaw === 'failed' || statusRaw === 'denied'
+                  ? 'denied'
+                  : 'started'
             const signature = `${status}:${String(patch.title ?? patch.name ?? '')}`
             if (lastToolSignature.get(id) === signature) return
             lastToolSignature.set(id, signature)
@@ -309,7 +323,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
               // ignore
             }
           },
-          content: (_kind: string, _block: unknown) => {},
+          content: () => {},
           notice: () => {}
         },
         { get: (target, key) => (key in target ? target[key as keyof typeof target] : () => {}) }
@@ -338,7 +352,8 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
       const created = await withTimeout(
         agent.create({ cwd: '/work', mcpServers: [] }, async () => {}),
         30_000,
-        'Hermes ACP session creation timed out', signal
+        'Hermes ACP session creation timed out',
+        signal
       )
       signal?.throwIfAborted()
       handle = created
@@ -357,7 +372,14 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
               inputId: runtimeId<'input'>(`turn-${Date.now().toString(36)}`),
               content: [{ type: 'text', text: prompt }]
             })
-            const draft = workDir ? await readSandboxFile({ wslDistro: distro, workDir, fileName: outputName, signal: sessionLifetime.signal }) : null
+            const draft = workDir
+              ? await readSandboxFile({
+                  wslDistro: distro,
+                  workDir,
+                  fileName: outputName,
+                  signal: sessionLifetime.signal
+                })
+              : null
             return draft != null ? { draft } : {}
           } finally {
             activeTurn = false

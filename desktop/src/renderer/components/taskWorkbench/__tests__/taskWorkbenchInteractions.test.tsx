@@ -44,7 +44,7 @@ describe('TaskWorkbenchPanel — composer keyboard behaviour', () => {
     const start = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     render(<TaskWorkbenchPanel onSubmit={start} />)
     const input = screen.getByLabelText('任务内容')
-    await user.type(input,'整理待办{Enter}')
+    await user.type(input, '整理待办{Enter}')
     expect(input).toHaveValue('整理待办')
     await user.click(screen.getByTestId('task-send'))
     expect(start).toHaveBeenCalledTimes(2)

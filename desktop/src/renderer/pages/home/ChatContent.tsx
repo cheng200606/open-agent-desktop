@@ -3,8 +3,7 @@ import type { ComponentProps, FC } from 'react'
 import { Activity, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import {Button} from '@cherrystudio/ui'
-import {ipcApi} from '@renderer/ipc'
+import { Button } from '@cherrystudio/ui'
 import {
   MessageEditingProvider,
   MessageEditingSlotBoundary
@@ -28,6 +27,7 @@ import { usePreference } from '@renderer/data/hooks/usePreference'
 import { type ChatWriteActions, ChatWriteProvider } from '@renderer/hooks/chat/ChatWriteContext'
 import { SiblingsProvider } from '@renderer/hooks/SiblingsContext'
 import { useTopicMessages } from '@renderer/hooks/useTopicMessages'
+import { ipcApi } from '@renderer/ipc'
 import { EVENT_NAMES, EventEmitter } from '@renderer/services/EventService'
 import type { Topic } from '@renderer/types/topic'
 import { endsWithProviderQuotaError } from '@renderer/utils/message/providerQuotaError'
@@ -46,7 +46,9 @@ import { ContextWindowDivider } from './messages/ContextWindowDivider'
 import type { AddNewTopicPayload } from './types'
 import { useChatRuntimeState } from './useChatRuntimeState'
 
-const TaskWorkspace=lazy(()=>import('@renderer/components/task-workbench/TaskWorkspace'))
+const TaskWorkspace = lazy(() =>
+  import('@renderer/components/taskWorkbench').then((module) => ({ default: module.TaskWorkspace }))
+)
 
 const WARM_TOPIC_CAPACITY = 3
 const EMPTY_UI_MESSAGES: CherryUIMessage[] = []
@@ -207,16 +209,22 @@ const ChatContentInner: FC<InnerProps> = ({
   messagesCacheWrite
 }) => {
   const { t } = useTranslation()
-  const [tasksEnabled,setTasksEnabled]=useState(false)
-  const [taskTopic,setTaskTopic]=useState<string>()
-  const showingTask=tasksEnabled && taskTopic===topic.id
-  useEffect(()=>{
-    let disposed=false
-    void Promise.resolve(ipcApi.request('task_workbench.enabled')).then(enabled=>{
-      if(!disposed)setTasksEnabled(enabled===true)
-    }).catch(()=>{ /* Keep ordinary chat available without the optional task service. */ })
-    return ()=>{disposed=true}
-  },[])
+  const [tasksEnabled, setTasksEnabled] = useState(false)
+  const [taskTopic, setTaskTopic] = useState<string>()
+  const showingTask = tasksEnabled && taskTopic === topic.id
+  useEffect(() => {
+    let disposed = false
+    void Promise.resolve(ipcApi.request('task_workbench.enabled'))
+      .then((enabled) => {
+        if (!disposed) setTasksEnabled(enabled === true)
+      })
+      .catch(() => {
+        /* Keep ordinary chat available without the optional task service. */
+      })
+    return () => {
+      disposed = true
+    }
+  }, [])
   const [supportsImageInput, setSupportsImageInput] = useState(false)
   const { reserveBranch } = useTopicBranchActions(topic.id)
   const assistant = assistantContext?.assistant
@@ -523,19 +531,33 @@ const ChatContentInner: FC<InnerProps> = ({
   return (
     <ChatWriteProvider value={runtime.chatWriteActions}>
       <MessageEditingProvider scopeKey={topic.id}>
-        {tasksEnabled && <ConversationTopBarPortal>
-          <Button type="button" variant="ghost" size="sm" data-testid="chat-file-task" aria-pressed={showingTask}
-            onClick={()=>setTaskTopic(showingTask?undefined:topic.id)}>
-            {showingTask?<MessageSquare className="size-4"/>:<FileCheck2 className="size-4"/>}
-            {showingTask?t('title.chat'):t('task_workbench.file_task')}
-          </Button>
-        </ConversationTopBarPortal>}
-        <Activity mode={showingTask?'hidden':'visible'}>
+        {tasksEnabled && (
+          <ConversationTopBarPortal>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              data-testid="chat-file-task"
+              aria-pressed={showingTask}
+              onClick={() => setTaskTopic(showingTask ? undefined : topic.id)}>
+              {showingTask ? <MessageSquare className="size-4" /> : <FileCheck2 className="size-4" />}
+              {showingTask ? t('title.chat') : t('task_workbench.file_task')}
+            </Button>
+          </ConversationTopBarPortal>
+        )}
+        <Activity mode={showingTask ? 'hidden' : 'visible'}>
           <ConversationStageCenter placement={placement} main={main} composer={composer} />
         </Activity>
-        {showingTask && <Suspense fallback={<div role="status" className="m-auto text-sm text-muted-foreground">{t('common.loading')}</div>}>
-          <TaskWorkspace key={topic.id} sessionId={topic.id}/>
-        </Suspense>}
+        {showingTask && (
+          <Suspense
+            fallback={
+              <div role="status" className="m-auto text-sm text-muted-foreground">
+                {t('common.loading')}
+              </div>
+            }>
+            <TaskWorkspace key={topic.id} sessionId={topic.id} />
+          </Suspense>
+        )}
         <ResourceEditDialogEventHost />
       </MessageEditingProvider>
     </ChatWriteProvider>

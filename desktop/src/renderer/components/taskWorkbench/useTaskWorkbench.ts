@@ -32,8 +32,8 @@ export interface UseTaskWorkbenchResult {
   /** Local approval decisions keyed by approvalId, so the same request never re-opens. */
   readonly approvalDecisions: Readonly<Record<string, boolean>>
   readonly isTerminal: boolean
-  /** Seqs received beyond a gap that could not be applied yet. */
-  readonly missingSeqs: readonly number[]
+  /** Seqs received beyond a gap and buffered until the missing predecessors arrive. */
+  readonly bufferedSeqs: readonly number[]
   readonly applyEvent: (event: TaskEvent) => TaskEventApplyResult | null
   readonly applyEvents: (events: readonly TaskEvent[]) => void
   readonly decideApproval: (approvalId: string, approved: boolean) => void
@@ -155,7 +155,7 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
     return null
   }, [events, pendingApproval])
 
-  const missingSeqs = useMemo(() => {
+  const bufferedSeqs = useMemo(() => {
     if (!task || state.received.length === 0 || isTerminalTaskState(task.state)) return []
     const receivedSeqs = new Set(state.received.filter((event) => event.taskId === task.id).map((event) => event.seq))
     let maxSeq = task.lastSeq
@@ -181,17 +181,17 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
 
   const applyEvents = useCallback(
     (incoming: readonly TaskEvent[]) => {
-      const current=stateRef.current
-      const taskNow=deriveTask(current)
-      if(taskNow && isTerminalTaskState(taskNow.state))return
-      const seen=new Set(current.received.map(event=>event.seq))
-      const id=taskNow?.id ?? incoming[0]?.taskId
-      const added=incoming.filter(event=>{
-        if(event.taskId!==id || seen.has(event.seq) || event.seq <= (taskNow?.lastSeq ?? 0)) return false
+      const current = stateRef.current
+      const taskNow = deriveTask(current)
+      if (taskNow && isTerminalTaskState(taskNow.state)) return
+      const seen = new Set(current.received.map((event) => event.seq))
+      const id = taskNow?.id ?? incoming[0]?.taskId
+      const added = incoming.filter((event) => {
+        if (event.taskId !== id || seen.has(event.seq) || event.seq <= (taskNow?.lastSeq ?? 0)) return false
         seen.add(event.seq)
         return true
       })
-      if(added.length)commit({...current,received:[...current.received,...added]})
+      if (added.length) commit({ ...current, received: [...current.received, ...added] })
     },
     [commit]
   )
@@ -220,7 +220,7 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
     pendingApprovalReason,
     approvalDecisions: state.decisions,
     isTerminal: task ? isTerminalTaskState(task.state) : false,
-    missingSeqs,
+    bufferedSeqs,
     applyEvent,
     applyEvents,
     decideApproval,

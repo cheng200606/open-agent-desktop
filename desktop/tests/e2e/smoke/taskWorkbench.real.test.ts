@@ -23,16 +23,31 @@ const SOURCE_FILES: Record<string, string> = {
 }
 const GOLDEN_REPORT = 'a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n'
 const EVIDENCE_DIR = path.resolve(__dirname, '../../../../handoff/evidence')
+const EVIDENCE_SCREENSHOT = { animations: 'disabled' as const, timeout: 10_000 }
 
 test.describe('real Hermes task workbench', () => {
   test.skip(!enabled, 'Set RUN_WSL_HERMES_E2E=1 with a live gateway to run the real Hermes Electron e2e')
-  test('configures Hermes, rejects once, approves once and validates report.md', async ({ mainWindow: page }) => {
+  test('configures Hermes, rejects once, approves once and validates report.md', async ({ mainWindow: page }, info) => {
     test.setTimeout(360_000)
     const workspace = mkdtempSync(path.join(tmpdir(), 'oad-tw-real-'))
     for (const [name, content] of Object.entries(SOURCE_FILES)) {
       writeFileSync(path.join(workspace, name), content, 'utf8')
     }
     mkdirSync(EVIDENCE_DIR, { recursive: true })
+    const lifecycle: string[] = []
+    page.on('crash', () => lifecycle.push('renderer crash'))
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) lifecycle.push(`navigated: ${frame.url()}`)
+    })
+    page.on('pageerror', (error) => lifecycle.push(`page error: ${error.message}`))
+    page.on('console', (message) => {
+      if (message.type() === 'error') lifecycle.push(`console error: ${message.text()}`)
+    })
+    const captureEvidence = async (name: string) => {
+      await page
+        .screenshot({ ...EVIDENCE_SCREENSHOT, path: path.join(EVIDENCE_DIR, name) })
+        .catch(() => lifecycle.push(`evidence screenshot timed out: ${name}`))
+    }
 
     try {
       const languageSelect = page.locator('[data-onboarding-language-select]')
@@ -45,6 +60,9 @@ test.describe('real Hermes task workbench', () => {
 
       await selectSidebarApp(page, 'Task Workbench')
       await expect(page.getByTestId('tw-page')).toBeVisible({ timeout: 30_000 })
+      await page.evaluate(() => {
+        ;(window as Window & { __oadRealE2EMarker?: boolean }).__oadRealE2EMarker = true
+      })
       const banner = page.getByTestId('tw-info-banner')
       await expect(banner).toBeVisible()
       await expect(page.getByTestId('tw-config')).toBeVisible({ timeout: 60_000 })
@@ -59,7 +77,7 @@ test.describe('real Hermes task workbench', () => {
       await expect(testResult).toContainText('连接测试通过')
       await expect(testResult).toContainText('网关直连：通过')
       await expect(testResult).toContainText('WSL 沙箱链路：通过')
-      await page.screenshot({ path: path.join(EVIDENCE_DIR, 'T14-real-config.png') })
+      await captureEvidence('T14-real-config.png')
 
       await page.getByTestId('tw-save-config').click()
       await expect(page.getByTestId('tw-config-message')).toContainText('真实 Hermes 模式已就绪', { timeout: 60_000 })
@@ -75,17 +93,69 @@ test.describe('real Hermes task workbench', () => {
       const send = page.getByTestId('task-send')
       const state = page.getByTestId('task-state')
       const reportPath = path.join(workspace, 'report.md')
+      const waitForApproval = async () => {
+        const pageError = page.getByTestId('tw-page-error')
+        const failedState = page.locator(
+          '[data-testid="task-state"][data-state="failed"], [data-testid="task-state"][data-state="interrupted"]'
+        )
+        try {
+          await expect
+            .poll(
+              async () => {
+                if (await dialog.isVisible()) return 'approval'
+                if (await failedState.isVisible()) throw new Error('Real Hermes reached a failed/interrupted state')
+                if (await pageError.isVisible()) throw new Error(`Task page error: ${await pageError.textContent()}`)
+                if (!(await page.getByTestId('tw-page').isVisible())) {
+                  throw new Error('Real Hermes left the task page before approval')
+                }
+                return 'waiting'
+              },
+              { timeout: 180_000 }
+            )
+            .toBe('approval')
+        } catch (error) {
+          await info.attach('real-approval-wait.json', {
+            body: JSON.stringify(
+              {
+                url: page.url(),
+                state: await state.getAttribute('data-state').catch(() => null),
+                pageErrors: await pageError.allTextContents().catch(() => []),
+                rendererSurvived: await page
+                  .evaluate(() => (window as Window & { __oadRealE2EMarker?: boolean }).__oadRealE2EMarker === true)
+                  .catch(() => false),
+                lifecycle,
+                body: (
+                  await page
+                    .locator('body')
+                    .innerText()
+                    .catch(() => '')
+                ).slice(-5000)
+              },
+              null,
+              2
+            ),
+            contentType: 'application/json'
+          })
+          await page.screenshot({ path: info.outputPath('T14-real-wait-failure.png') }).catch(() => undefined)
+          throw error
+        }
+        if (!(await dialog.isVisible())) {
+          throw new Error(
+            `Real Hermes stopped before approval: state=${await state.getAttribute('data-state')}; errors=${(await pageError.allTextContents()).join(' | ')}`
+          )
+        }
+      }
 
       // Round 1: real Hermes generates the draft; reject writes nothing to the real directory.
       await composer.fill('列出所有未完成事项。')
       await send.click()
       const dialog = page.getByTestId('approval-dialog')
-      await expect(dialog).toBeVisible({ timeout: 180_000 })
+      await waitForApproval()
       await expect(state).toHaveAttribute('data-state', 'awaitingApproval')
       await expect(dialog.getByTestId('approval-content')).toContainText('a.md: Check invoice 842')
       await expect(dialog.getByTestId('approval-content')).toContainText('b.md: Schedule demo 625')
       expect(existsSync(reportPath)).toBe(false)
-      await page.screenshot({ path: path.join(EVIDENCE_DIR, 'T14-real-approval.png') })
+      await captureEvidence('T14-real-approval.png')
       await dialog.getByRole('button', { name: '拒绝写入' }).click()
       await expect(state).toHaveAttribute('data-state', 'rejected', { timeout: 20_000 })
       expect(existsSync(reportPath)).toBe(false)
@@ -93,13 +163,14 @@ test.describe('real Hermes task workbench', () => {
       // Round 2: approve writes the validated report and keeps the inputs unchanged.
       await composer.fill('再列一次未完成事项。')
       await send.click()
-      await expect(dialog).toBeVisible({ timeout: 180_000 })
+      await waitForApproval()
       await dialog.getByRole('button', { name: '批准写入' }).click()
       await expect(state).toHaveAttribute('data-state', 'succeeded', { timeout: 20_000 })
+      await expect(page.getByTestId('tw-page-error')).toHaveCount(0)
       await expect(page.getByTestId('task-artifact')).toBeVisible({ timeout: 10_000 })
       await expect(page.getByTestId('artifact-name')).toHaveText('report.md')
       expect(readFileSync(reportPath, 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
-      await page.screenshot({ path: path.join(EVIDENCE_DIR, 'T14-real-succeeded.png') })
+      await captureEvidence('T14-real-succeeded.png')
 
       for (const [name, content] of Object.entries(SOURCE_FILES)) {
         expect(readFileSync(path.join(workspace, name), 'utf8')).toBe(content)

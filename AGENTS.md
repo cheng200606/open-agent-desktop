@@ -2,7 +2,7 @@
 
 Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看到执行进度，审批写入，可随时停止，最终打开经过校验的成果。桌面端以 Cherry Studio 为唯一代码基线（`desktop/` 是 CherryHQ/cherry-studio 的独立 Git 工作副本，分支 `feature/task-workbench`，基线提交 `cf5e95e7`），通过 ACP 接入 Hermes 和 DeepSeek Harness 作为可替换执行器。
 
-当前进度：M0（隔离数据目录启动未修改的 Cherry）和 M1（Hermes / DSH 的 ACP 握手、工具事件、权限、取消、退出实测）已完成，下一步是 M2（在正式会话中接入任务状态、审批、产物链接与校验）。详见 [README.md](README.md)、[m1/REPORT.md](m1/REPORT.md)。
+当前进度：M0/M1 已完成；M2 的 Hermes 文件任务、写入审批、独立校验、历史回看、重启重新审批及本地插件管理已形成内部 v0.1，本地 Qwen 真实闭环已通过。外部 WorkBuddy 连续验收、真实进程级故障注入、Hermes 会话内插件注册和完整视觉/性能走查仍有明确余项。详见 [README.md](README.md)、[handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md)、[handoff/RELEASE-v0.1.md](handoff/RELEASE-v0.1.md)。
 
 ## 目录与边界
 
@@ -31,7 +31,7 @@ Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看
 - ACP 只传事件，不能限制外部进程权限。未验证越界路径、符号链接和直接写入限制的执行器不得接触真实工作区。宿主代写时审批绑定目标路径与内容摘要，内容变更后重新审批，拒绝后拦截重复申请。
 - 第一版只做文件任务与历史回看；全桌面控制、多 Agent、插件市场、知识库同步不作为首版依赖。
 - 运行注册表在 `desktop/src/main/ai/runtime/registry.ts`，Hermes 适配器在 `desktop/packages/agent-runtime-hermes-acp/src/adapter.ts`，DSH 适配器在 `desktop/packages/agent-runtime-deepseek-harness-acp/src/adapter.ts`。核对现有事件与持久化字段，只补缺失部分。
-- M1 选型结论：M2 首选 Hermes + WorkBuddy `deepseek-v4.1-flash`，保留 DSH 作为第二适配器。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
+- 当前任务工作台产品路径只走 Hermes，DSH 仅保留代码参考。M1 曾验证 WorkBuddy `deepseek-v4.1-flash`，但本轮外部网关未获授权且未运行；本地真实验收使用 Qwen。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
 
 ## 陷阱与禁止事项
 

@@ -1,5 +1,4 @@
-// Task T04 locks this directory name to `components/task-workbench` (handoff/status/T04.md).
-/* oxlint-disable naming/path-case */
+export { default as TaskWorkspace } from './TaskWorkspace'
 export {
   RUNTIME_LABELS,
   TASK_DATA_DESTINATION_NOTICE,

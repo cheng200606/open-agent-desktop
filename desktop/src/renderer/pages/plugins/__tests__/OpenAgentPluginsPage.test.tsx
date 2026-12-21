@@ -1,3 +1,4 @@
+import type * as TanStackReactRouter from '@tanstack/react-router'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -8,7 +9,7 @@ const { request } = vi.hoisted(() => ({ request: vi.fn() }))
 vi.mock('@renderer/ipc', () => ({ ipcApi: { request } }))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tanstack/react-router')>()
+  const actual = await importOriginal<typeof TanStackReactRouter>()
   return {
     ...actual,
     Link: ({ children, to, ...rest }: { children: ReactNode; to: string }) => (
@@ -20,7 +21,11 @@ vi.mock('@tanstack/react-router', async (importOriginal) => {
 })
 
 import PluginThemeOverlay from '@renderer/components/plugins/PluginThemeOverlay'
-import { OPENAGENT_PLUGIN_RISK_NOTICE, type OpenAgentPluginsInfo, type OpenAgentPluginView } from '@shared/ai/openAgentPlugins'
+import {
+  OPENAGENT_PLUGIN_RISK_NOTICE,
+  type OpenAgentPluginsInfo,
+  type OpenAgentPluginView
+} from '@shared/ai/openAgentPlugins'
 
 import OpenAgentPluginsPage from '../OpenAgentPluginsPage'
 
@@ -54,7 +59,8 @@ beforeEach(() => {
 describe('OpenAgentPluginsPage', () => {
   it('shows the fixed risk notice, keeps developer mode off by default and blocks install', async () => {
     request.mockImplementation(async (route: string) => {
-      if (route === 'openagent_plugins.info') return info({ developerMode: false, plugins: [{ ...TOOL_PLUGIN, enabled: false, status: 'stopped' }] })
+      if (route === 'openagent_plugins.info')
+        return info({ developerMode: false, plugins: [{ ...TOOL_PLUGIN, enabled: false, status: 'stopped' }] })
       throw new Error(`unexpected ${route}`)
     })
     render(<OpenAgentPluginsPage />)
@@ -77,9 +83,11 @@ describe('OpenAgentPluginsPage', () => {
     const enabled = info({ developerMode: true, plugins: [TOOL_PLUGIN] })
     request.mockImplementation(async (route: string, payload?: unknown) => {
       if (route === 'openagent_plugins.info') return devOff
-      if (route === 'openagent_plugins.set_developer_mode') return (payload as { enabled: boolean }).enabled ? devOn : devOff
+      if (route === 'openagent_plugins.set_developer_mode')
+        return (payload as { enabled: boolean }).enabled ? devOn : devOff
       if (route === 'openagent_plugins.install') return installed
-      if (route === 'openagent_plugins.set_enabled') return (payload as { enabled: boolean }).enabled ? enabled : installed
+      if (route === 'openagent_plugins.set_enabled')
+        return (payload as { enabled: boolean }).enabled ? enabled : installed
       if (route === 'openagent_plugins.invoke_tool') return { ok: true, result: { open: 1, done: 0, total: 1 } }
       throw new Error(`unexpected ${route}`)
     })
@@ -128,7 +136,8 @@ describe('OpenAgentPluginsPage', () => {
     }
     request.mockImplementation(async (route: string) => {
       if (route === 'openagent_plugins.info') return info({ developerMode: true, plugins: [uiPlugin] })
-      if (route === 'openagent_plugins.get_ui') return { pluginId: 'notes-panel', title: '便签面板', html: '<p>panel</p>' }
+      if (route === 'openagent_plugins.get_ui')
+        return { pluginId: 'notes-panel', title: '便签面板', html: '<p>panel</p>' }
       throw new Error(`unexpected ${route}`)
     })
     render(<OpenAgentPluginsPage />)
@@ -174,7 +183,8 @@ describe('PluginThemeOverlay', () => {
     }
     request.mockImplementation(async (route: string) => {
       if (route === 'openagent_plugins.info') return info({ developerMode: true, plugins: [themePlugin] })
-      if (route === 'openagent_plugins.get_ui') return { pluginId: 'aurora-theme', title: '极光背景', html: '<canvas></canvas>' }
+      if (route === 'openagent_plugins.get_ui')
+        return { pluginId: 'aurora-theme', title: '极光背景', html: '<canvas></canvas>' }
       throw new Error(`unexpected ${route}`)
     })
     render(<PluginThemeOverlay />)

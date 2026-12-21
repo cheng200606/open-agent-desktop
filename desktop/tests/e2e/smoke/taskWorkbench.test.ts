@@ -75,6 +75,7 @@ test('Task Workbench: replay mode rejects once, approves once and persists the r
     await expect(dialog).toBeVisible({ timeout: 30_000 })
     await dialog.getByRole('button', { name: '批准写入' }).click()
     await expect(state).toHaveAttribute('data-state', 'succeeded', { timeout: 15_000 })
+    await expect(page.getByTestId('tw-page-error')).toHaveCount(0)
     await expect(page.getByTestId('task-artifact')).toBeVisible({ timeout: 10_000 })
     await expect(page.getByTestId('artifact-name')).toHaveText('report.md')
     expect(readFileSync(reportPath, 'utf8')).toBe(GOLDEN_REPORT)

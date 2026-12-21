@@ -27,7 +27,7 @@ import {
   type TaskStopRequest
 } from '@shared/ai/taskWorkbench'
 
-import { TaskAcpBridge, type TaskRuntimeLease } from '../runtime/acp/taskAcpBridge'
+import type { TaskAcpBridge, TaskRuntimeLease } from '../runtime/acp/taskAcpBridge'
 import {
   commitApprovedWrite,
   createApprovalRequest,
@@ -41,7 +41,7 @@ import {
   type ValidationIssue,
   type ValidationResult
 } from './reportValidator'
-import { TaskEventStore } from './taskEventStore'
+import type { TaskEventStore } from './taskEventStore'
 import {
   assertExecutorSandboxed,
   cleanupStagingWorkspace,
@@ -102,6 +102,8 @@ export interface TaskWorkbenchOptions {
   readonly targetRootForTask?: (task: TaskRecord) => string | undefined
   /** Optional post-success hook (e.g. local plugin workflow triggers). Errors are ignored. */
   readonly onTaskSucceeded?: (task: TaskRecord) => void | Promise<void>
+  /** Test seam for cleanup failures; production uses the bounded native implementation. */
+  readonly cleanupWorkspace?: (staging: StagingWorkspace) => void
 }
 
 interface PendingBinding {
@@ -110,11 +112,6 @@ interface PendingBinding {
   readonly sourceRoot: string
   readonly targetRoot: string
   readonly staging: StagingWorkspace
-}
-
-export interface ReconcileInput {
-  readonly targetRoot: string
-  readonly decisions?: ReadonlyMap<string, 'approve' | 'reject'>
 }
 
 export interface StopOptions {
@@ -135,7 +132,11 @@ function formatIssues(issues: readonly ValidationIssue[]): string {
     .join('; ')
 }
 
-export function buildCorrectionPrompt(issues: readonly ValidationIssue[]): string {
+export function buildCorrectionPrompt(
+  issues: readonly ValidationIssue[],
+  expectedLines: readonly string[],
+  outputName = DEFAULT_OUTPUT_NAME
+): string {
   const list = issues
     .slice(0, 12)
     .map((issue, index) => {
@@ -144,10 +145,18 @@ export function buildCorrectionPrompt(issues: readonly ValidationIssue[]): strin
     })
     .join('\n')
   return [
-    'The generated report.md failed independent validation. Use the file write/edit tool to write the complete corrected report to report.md in the current working directory.',
-    'A prose reply is not enough: you must call the file tool so report.md exists on disk.',
+    `The generated ${outputName} failed independent validation. First call read_file for the complete existing ${outputName}; Hermes requires this read before an existing file can be overwritten.`,
+    `Then call write_file to replace the complete ${outputName} in the current working directory with the corrected content.`,
+    'Do not use a partial edit that depends on matching the previous text. A prose reply is not enough: both the read and write tool calls must succeed.',
     'Do not include completed items, checkbox markers, commentary, or extra lines.',
-    list
+    'Validation issues:',
+    list,
+    '',
+    `Independent validation derived the exact required content from the unchanged inputs. Replace the entire file with these ${expectedLines.length} line(s):`,
+    '--- BEGIN REQUIRED CONTENT ---',
+    expectedLines.join('\n'),
+    '--- END REQUIRED CONTENT ---',
+    'The BEGIN/END marker lines are instructions, not file content.'
   ].join('\n')
 }
 
@@ -184,6 +193,7 @@ export class TaskWorkbenchOrchestrator {
   private readonly now: () => string
   private readonly generateId: () => string
   private readonly validator: typeof validateMarkdownReport
+  private readonly cleanupWorkspace: (staging: StagingWorkspace) => void
   private readonly targetRootForTask?: (task: TaskRecord) => string | undefined
   private readonly onTaskSucceeded?: (task: TaskRecord) => void | Promise<void>
   private readonly pending = new Map<string, PendingBinding>()
@@ -202,6 +212,7 @@ export class TaskWorkbenchOrchestrator {
     this.now = options.now ?? (() => new Date().toISOString())
     this.generateId = options.generateId ?? (() => crypto.randomUUID())
     this.validator = options.validator ?? validateMarkdownReport
+    this.cleanupWorkspace = options.cleanupWorkspace ?? cleanupStagingWorkspace
     this.targetRootForTask = options.targetRootForTask
     this.onTaskSucceeded = options.onTaskSucceeded
   }
@@ -249,7 +260,18 @@ export class TaskWorkbenchOrchestrator {
     this.store.clearApprovalContext(taskId)
     const staging = this.staging.get(taskId)
     this.staging.delete(taskId)
-    if (staging) cleanupStagingWorkspace(staging)
+    if (staging) {
+      try {
+        this.cleanupWorkspace(staging)
+      } catch (error) {
+        // A committed result must not be turned into an IPC failure by best-effort cleanup.
+        // Keep diagnostics free of workspace paths and let startup/OS cleanup reclaim leftovers.
+        logger.warn('Staging cleanup incomplete', {
+          taskId,
+          code: (error as NodeJS.ErrnoException).code ?? 'unknown'
+        })
+      }
+    }
   }
 
   private stagedSources(staging: StagingWorkspace): MarkdownSourceInput[] {
@@ -302,7 +324,9 @@ export class TaskWorkbenchOrchestrator {
     }
 
     if (this.executions.size) {
-      const existing = [...this.executions.keys()].map(id => this.store.getTask(id)).find(task => task?.requestId === input.requestId)
+      const existing = [...this.executions.keys()]
+        .map((id) => this.store.getTask(id))
+        .find((task) => task?.requestId === input.requestId)
       if (existing) return existing
       throw new TaskWorkbenchError('invalid_request', 'Another task is still running')
     }
@@ -328,7 +352,12 @@ export class TaskWorkbenchOrchestrator {
     return this.store.getTask(taskId)!
   }
 
-  private async execute(taskId: string, input: StartTaskInput, outputName: string, signal: AbortSignal): Promise<TaskRecord> {
+  private async execute(
+    taskId: string,
+    input: StartTaskInput,
+    outputName: string,
+    signal: AbortSignal
+  ): Promise<TaskRecord> {
     try {
       const targetRoot = fs.realpathSync.native(input.targetRoot ?? input.sourceDir)
       const sourceRoot = fs.realpathSync.native(input.sourceDir)
@@ -382,7 +411,11 @@ export class TaskWorkbenchOrchestrator {
         name: `staging-${taskId}`
       })
       this.staging.set(taskId, staging)
-      if (staging.inputs.some((item, index) => item.sha256 !== inputHashes[index]?.sha256 || item.name !== inputHashes[index]?.name)) {
+      if (
+        staging.inputs.some(
+          (item, index) => item.sha256 !== inputHashes[index]?.sha256 || item.name !== inputHashes[index]?.name
+        )
+      ) {
         return await this.fail(taskId, 'input_changed', 'Inputs changed during preflight')
       }
 
@@ -476,7 +509,7 @@ export class TaskWorkbenchOrchestrator {
           const failedTask = this.store.getTask(taskId)!
           if (canRequestCorrection(failedTask)) {
             this.transition(taskId, 'running', 'validation_correction')
-            prompt = buildCorrectionPrompt(validation.issues)
+            prompt = buildCorrectionPrompt(validation.issues, validation.expectedLines, outputName)
             continue
           }
           return await this.fail(taskId, 'validation_failed', formatIssues(validation.issues) || 'Validation failed')
@@ -500,8 +533,7 @@ export class TaskWorkbenchOrchestrator {
         this.transition(taskId, 'awaitingApproval')
         const awaiting = this.store.getTask(taskId)!
         const normalized = draft
-        let baseContent: string | null
-        baseContent = this.readTargetBase(targetRoot, outputName)
+        const baseContent = this.readTargetBase(targetRoot, outputName)
         const approval = createApprovalRequest({
           taskId,
           revision: awaiting.revision,
@@ -580,7 +612,12 @@ export class TaskWorkbenchOrchestrator {
   async approve(taskId: string, decision: TaskDecisionRequest): Promise<TaskRecord> {
     const { task, binding } = this.requireAwaiting(taskId, decision)
     const root = this.store.getTargetRoot(taskId)
-    if (!root || root !== binding.targetRoot || !fs.existsSync(root) || path.relative(root, fs.realpathSync.native(root)) !== '') {
+    if (
+      !root ||
+      root !== binding.targetRoot ||
+      !fs.existsSync(root) ||
+      path.relative(root, fs.realpathSync.native(root)) !== ''
+    ) {
       return this.fail(taskId, 'target_changed', 'The approved destination directory changed')
     }
     this.append(taskId, 'approval.resolved', { approvalId: decision.approvalId, approved: true })
@@ -679,11 +716,16 @@ export class TaskWorkbenchOrchestrator {
     const context = this.store.getApprovalContext(task.id)
     if (!old || !context) return null
     const root = this.store.getTargetRoot(task.id)
-    if ((root && path.relative(root, context.targetRoot) !== '') ||
-      path.relative(context.targetRoot,fs.realpathSync.native(context.targetRoot)) !== '' ||
+    if (
+      (root && path.relative(root, context.targetRoot) !== '') ||
+      path.relative(context.targetRoot, fs.realpathSync.native(context.targetRoot)) !== '' ||
       context.outputName !== old.targetPath ||
-      path.relative(path.join(fs.realpathSync.native(this.stagingParent), 'staging-' + task.id),context.stagingRoot) !== '') {
-      throw Object.assign(new Error('Approval destination changed after restart'), {failureCode:'target_changed'})
+      path.relative(
+        path.join(fs.realpathSync.native(this.stagingParent), 'staging-' + task.id),
+        context.stagingRoot
+      ) !== ''
+    ) {
+      throw Object.assign(new Error('Approval destination changed after restart'), { failureCode: 'target_changed' })
     }
 
     const originals = verifyOriginalsUnchanged({
@@ -697,12 +739,12 @@ export class TaskWorkbenchOrchestrator {
     })
     if (!originals.ok) {
       throw Object.assign(new Error(`Source inputs changed on disk: ${originals.changed.join(', ')}`), {
-        failureCode: 'input_changed' as TaskFailureCode
+        failureCode: 'input_changed'
       })
     }
     if (hashContent(old.candidateContent) !== old.candidateHash) {
       throw Object.assign(new Error('Persisted approval candidate no longer matches its hash'), {
-        failureCode: 'candidate_changed' as TaskFailureCode
+        failureCode: 'candidate_changed'
       })
     }
 
@@ -711,7 +753,7 @@ export class TaskWorkbenchOrchestrator {
       baseContent = this.readTargetBase(context.targetRoot, context.outputName)
     } catch (error) {
       throw Object.assign(new Error((error as Error).message), {
-        failureCode: 'target_changed' as TaskFailureCode
+        failureCode: 'target_changed'
       })
     }
 
@@ -768,7 +810,7 @@ export class TaskWorkbenchOrchestrator {
    * never auto-rewritten; pending approvals are revalidated and re-issued with a fresh
    * revision; other active tasks are marked interrupted.
    */
-  async reconcileAfterRestart(_input?: ReconcileInput): Promise<TaskRecord[]> {
+  async reconcileAfterRestart(): Promise<TaskRecord[]> {
     const results: TaskRecord[] = []
     for (const task of this.store.listTasks()) {
       if (isTerminalTaskState(task.state)) {
@@ -800,7 +842,10 @@ export class TaskWorkbenchOrchestrator {
           continue
         }
         const { targetPath, candidateHash, baseHash } = intent.payload
-        const taskTargetRoot = this.targetRootForTask?.(task) ?? this.store.getTargetRoot(task.id) ?? this.store.getApprovalContext(task.id)?.targetRoot
+        const taskTargetRoot =
+          this.targetRootForTask?.(task) ??
+          this.store.getTargetRoot(task.id) ??
+          this.store.getApprovalContext(task.id)?.targetRoot
         if (!taskTargetRoot) {
           results.push(await this.fail(task.id, 'write_failed', 'Missing target directory; manual check required'))
           continue
@@ -842,7 +887,6 @@ export class TaskWorkbenchOrchestrator {
   static hashContent = hashContent
 }
 
-
 /** Only the main process resolves the destination. Old records without a root cannot be opened. */
 export function verifiedArtifactPath(store: TaskEventStore, taskId: string): string {
   const task = store.getTask(taskId)
@@ -854,9 +898,11 @@ export function verifiedArtifactPath(store: TaskEventStore, taskId: string): str
   const events = store.readEvents(taskId)
   const commit = events.at(-1)
   if (
-    commit?.type !== 'commit.result' || !commit.payload.ok || commit.payload.sha256 !== artifact.sha256 ||
+    commit?.type !== 'commit.result' ||
+    !commit.payload.ok ||
+    commit.payload.sha256 !== artifact.sha256 ||
     commit.payload.targetPath !== artifact.path ||
-    !events.some(event => event.type === 'validation.result' && event.payload.ok) ||
+    !events.some((event) => event.type === 'validation.result' && event.payload.ok) ||
     path.relative(root, fs.realpathSync.native(root)) !== ''
   ) {
     throw new TaskWorkbenchError('invalid_request', 'Cannot verify the saved report destination')

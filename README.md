@@ -80,7 +80,7 @@ pwsh -NoProfile -File .\Start-M0.ps1
 
 - 已落地配置向导（Hermes 检测、测试连接、保存、一键安装入口、重新检测）与 WSL+bwrap 隔离：7 项探针通过才开放真实目录；孤儿进程树/目录清理有独立实测。见 `handoff/status/T12.md`、`T13.md`。
 - **真实 Electron + 真实 WSL Hermes + 本地 Qwen 网关（`127.0.0.1:18541/v1`）**：拒绝写入不落盘；批准后 `report.md` 与黄金三行一致、输入不变、历史可回看；关闭并重启 Electron 后旧批准失效、审批卡显示重新核对提示、新 `approvalId` 重新批准成功；`CS_TASK_WORKBENCH=0` 时回原聊天、任务页只读。见 `handoff/status/T14.md` 与 `handoff/evidence/T14-*.png`。
-- 回归：主进程任务工作台 85 passed / 3 skipped、渲染 36 passed、`typecheck:node` / `typecheck:web` exit 0；真实 Electron E2E 三个文件分别通过（2.1m / 1.3m / 14.6s）。见 `handoff/ACCEPTANCE.md`。
+- 最终回归：全量 `pnpm lint` 0 errors / 0 warnings，`typecheck:node` / `typecheck:web` / `typecheck:e2e` 与 `electron-vite build` 均通过；聚焦测试为主进程及 ACP 桥 118 passed / 8 skipped、共享 reducer 9 passed、聊天/工作台/插件页 6 files / 93 passed。最终构建确定性 Electron 回放 1 passed（18.0s），真实 Hermes 双轮 1 passed（2.1m）；真实重启重批见 `handoff/status/T14b.md`。见 `handoff/ACCEPTANCE.md`。
 - **内部 v0.1 已交付（2026-12-21）**：新增本地插件系统（T16–T18：manifest、JS worker / CLI JSON-RPC、默认关闭的开发者模式、管理页、动态侧边栏、iframe bridge、示例与真实 Electron E2E）、5 个可选主题样例（T21 部分，含液态玻璃 / 柔光粒子 / 复古颗粒 / 科幻光标）以及 DSH 产品面清理（T22，任务工作台只用 Hermes，DSH 仅保留代码参考）。插件单测 8 passed，渲染测试 73 passed，`typecheck:node` / `typecheck:web` exit 0，真实 Electron 插件 E2E 1 passed（17.2s）；证据见 `handoff/status/T16.md`–`T18.md`、`T21.md`、`T22.md`、`handoff/evidence/T18-plugins-page.png` 与完整交付说明 `handoff/RELEASE-v0.1.md`。
-- **仍待办**：T15 WorkBuddy 外部网关三轮（需明确授权）、T17 的 Hermes 会话内工具/技能注册、只读 MCP 真实 stdio 注册、T19/T20 界面基线与品牌视觉（延后 v0.2）、P2 记忆与技能、P3 后续编排。回放模式仍明确标注「合成回放模式」，不得当作真实运行时或真实隔离证据。
+- **仍待办**：T15 WorkBuddy 外部网关三轮（需明确授权）、T17 的 Hermes 会话内工具/技能注册、T19/T20 的完整品牌视觉/图标/token/组件记录与多主题、窄窗、性能走查、P2 记忆与技能、P3 后续编排。A09 只读 MCP stdio 配置导入、真实子进程调用和桌面聊天结果展示已通过真实 Electron 验收；脚本化模型仅发起工具请求，不等于外部真实模型验收。会话内文件任务入口与右侧审阅区已实现。回放模式仍明确标注「合成回放模式」，不得当作真实运行时或真实隔离证据。
 

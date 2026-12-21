@@ -117,7 +117,12 @@ test.describe('real Hermes task workbench restart revalidation', () => {
       app = second.app
       const page2 = second.page
 
-      if (!(await page2.getByTestId('tw-page').isVisible().catch(() => false))) {
+      if (
+        !(await page2
+          .getByTestId('tw-page')
+          .isVisible()
+          .catch(() => false))
+      ) {
         await selectSidebarApp(page2, 'Task Workbench')
       }
       await expect(page2.getByTestId('tw-page')).toBeVisible({ timeout: 30_000 })
@@ -139,6 +144,7 @@ test.describe('real Hermes task workbench restart revalidation', () => {
 
       await newDialog.getByRole('button', { name: '批准写入' }).click()
       await expect(page2.getByTestId('task-state')).toHaveAttribute('data-state', 'succeeded', { timeout: 20_000 })
+      await expect(page2.getByTestId('tw-page-error')).toHaveCount(0)
       await expect(page2.getByTestId('task-artifact')).toBeVisible({ timeout: 10_000 })
       expect(readFileSync(path.join(workspace, 'report.md'), 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
       for (const [name, content] of Object.entries(SOURCE_FILES)) {

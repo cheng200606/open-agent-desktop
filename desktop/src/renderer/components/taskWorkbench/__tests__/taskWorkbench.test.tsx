@@ -185,6 +185,21 @@ describe('TaskWorkbenchPanel — happy path & approval', () => {
     expect(screen.getByTestId('task-stop')).toBeDisabled()
   })
 
+  it('keeps the full artifact hash accessible while rendering a compact value in the review rail', () => {
+    render(
+      <TaskWorkbenchPanel
+        initialTask={replayInitialRecord({ scenario: 'happy' })}
+        initialEvents={happyEvents()}
+        onOpenArtifact={vi.fn()}
+      />
+    )
+
+    const hash = screen.getByTestId('artifact-sha256')
+    expect(hash).toHaveTextContent('aaaaaaaaaaaa')
+    expect(hash).toHaveAttribute('title', `完整 SHA-256：${'a'.repeat(64)}`)
+    expect(hash).toHaveAttribute('aria-label', `完整 SHA-256：${'a'.repeat(64)}`)
+  })
+
   it('shows existing base hash instead of 新建 when the target already exists', () => {
     const baseHash = 'c'.repeat(64)
     const events = buildReplayEvents({ scenario: 'happy', baseHash })
@@ -569,7 +584,8 @@ describe('useTaskWorkbench — live events, gaps and dedupe', () => {
       api.applyEvent(events[3])
     })
     expect(screen.getByTestId('task-gap')).toBeInTheDocument()
-    expect(api.missingSeqs).toEqual([4])
+    expect(api.bufferedSeqs).toEqual([4])
+    expect(screen.getByTestId('task-gap')).toHaveTextContent('已暂存乱序事件 #4')
     expect(screen.getByTestId('task-state')).toHaveAttribute('data-state', 'queued')
 
     // Backfill seq 3, then buffered seq 4 applies automatically.
@@ -587,6 +603,33 @@ describe('useTaskWorkbench — live events, gaps and dedupe', () => {
     })
     expect(results[0]?.status).toBe('duplicate')
     expect(api.task?.lastSeq).toBe(4)
+  })
+
+  it('applies a mixed out-of-order batch once and ignores events from another task', () => {
+    const events = happyEvents()
+    let api!: UseTaskWorkbenchResult
+    render(
+      <LiveHarness
+        initialTask={replayInitialRecord({ scenario: 'happy' })}
+        initialEvents={events.slice(0, 2)}
+        onApi={(value) => {
+          api = value
+        }}
+      />
+    )
+    const otherTaskEvent = makeTaskEvent('another-task', 3, 'runtime.event', {
+      kind: 'status',
+      summary: 'must not appear'
+    })
+
+    act(() => {
+      api.applyEvents([events[4], otherTaskEvent, events[2], events[3], events[2]])
+    })
+
+    expect(api.task?.lastSeq).toBe(5)
+    expect(api.events.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5])
+    expect(api.bufferedSeqs).toEqual([])
+    expect(screen.getByTestId('task-timeline')).not.toHaveTextContent('must not appear')
   })
 
   it('keeps the terminal record unchanged when late events arrive', () => {

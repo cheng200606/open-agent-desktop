@@ -74,10 +74,23 @@ function validateTools(value: unknown): OpenAgentPluginToolDescriptor[] {
     if (item.inputSchema !== undefined && !isRecord(item.inputSchema)) {
       throw new Error(`tools[${index}].inputSchema 必须是对象`)
     }
+    if (item.taskCallable !== undefined && typeof item.taskCallable !== 'boolean') {
+      throw new Error(`tools[${index}].taskCallable 必须是布尔值`)
+    }
+    if (item.readOnly !== undefined && typeof item.readOnly !== 'boolean') {
+      throw new Error(`tools[${index}].readOnly 必须是布尔值`)
+    }
+    const taskCallable = item.taskCallable === true
+    const readOnly = item.readOnly === true
+    if (taskCallable && !readOnly) {
+      throw new Error(`工具 ${name} 要接入任务，必须同时声明 taskCallable: true 与 readOnly: true`)
+    }
     return {
       name,
       description,
-      ...(isRecord(item.inputSchema) ? { inputSchema: item.inputSchema } : {})
+      ...(isRecord(item.inputSchema) ? { inputSchema: item.inputSchema } : {}),
+      ...(item.taskCallable !== undefined ? { taskCallable } : {}),
+      ...(item.readOnly !== undefined ? { readOnly } : {})
     }
   })
   if (tools.length === 0) throw new Error('工具插件至少需要声明一个工具')

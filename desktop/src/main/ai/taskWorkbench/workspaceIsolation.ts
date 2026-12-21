@@ -295,49 +295,49 @@ export function stageWorkspace(options: StageWorkspaceOptions): StagingWorkspace
   }
 
   try {
-  const inputsDir = path.join(realStaging, 'inputs')
-  fs.mkdirSync(inputsDir, { recursive: false })
+    const inputsDir = path.join(realStaging, 'inputs')
+    fs.mkdirSync(inputsDir, { recursive: false })
 
-  const seenNames = new Set<string>()
-  const inputs: StagedInput[] = []
-  for (const rawName of options.inputNames) {
-    const relative = assertRelativeWorkspacePath(rawName)
-    const baseName = path.basename(relative)
-    if (baseName !== relative) {
-      throw new WorkspaceBoundaryError('input_not_allowed', `Only direct input files are staged: ${rawName}`, rawName)
-    }
-    if (seenNames.has(baseName.toLowerCase())) {
-      throw new WorkspaceBoundaryError('input_not_allowed', `Duplicate input name: ${rawName}`, rawName)
-    }
-    seenNames.add(baseName.toLowerCase())
+    const seenNames = new Set<string>()
+    const inputs: StagedInput[] = []
+    for (const rawName of options.inputNames) {
+      const relative = assertRelativeWorkspacePath(rawName)
+      const baseName = path.basename(relative)
+      if (baseName !== relative) {
+        throw new WorkspaceBoundaryError('input_not_allowed', `Only direct input files are staged: ${rawName}`, rawName)
+      }
+      if (seenNames.has(baseName.toLowerCase())) {
+        throw new WorkspaceBoundaryError('input_not_allowed', `Duplicate input name: ${rawName}`, rawName)
+      }
+      seenNames.add(baseName.toLowerCase())
 
-    const sourceFile = resolveWorkspacePath(realSource, relative)
-    const stat = fs.lstatSync(sourceFile)
-    if (stat.isSymbolicLink()) {
-      throw new WorkspaceBoundaryError('symlink_or_junction', `Input must not be a link: ${rawName}`, rawName)
-    }
-    if (!stat.isFile()) {
-      throw new WorkspaceBoundaryError('not_a_regular_file', `Input must be a regular file: ${rawName}`, rawName)
+      const sourceFile = resolveWorkspacePath(realSource, relative)
+      const stat = fs.lstatSync(sourceFile)
+      if (stat.isSymbolicLink()) {
+        throw new WorkspaceBoundaryError('symlink_or_junction', `Input must not be a link: ${rawName}`, rawName)
+      }
+      if (!stat.isFile()) {
+        throw new WorkspaceBoundaryError('not_a_regular_file', `Input must be a regular file: ${rawName}`, rawName)
+      }
+
+      const beforeHash = sha256File(sourceFile)
+      const stagedPath = path.join(inputsDir, baseName)
+      fs.copyFileSync(sourceFile, stagedPath, fs.constants.COPYFILE_EXCL)
+      fs.chmodSync(stagedPath, 0o444)
+      const stagedHash = sha256File(stagedPath)
+      if (stagedHash !== beforeHash) {
+        throw new WorkspaceBoundaryError('source_changed', `Input changed while staging: ${rawName}`, rawName)
+      }
+      const afterHash = sha256File(sourceFile)
+      if (afterHash !== beforeHash) {
+        throw new WorkspaceBoundaryError('source_changed', `Input changed while staging: ${rawName}`, rawName)
+      }
+      inputs.push({ name: baseName, stagedPath, sha256: stagedHash, bytes: stat.size })
     }
 
-    const beforeHash = sha256File(sourceFile)
-    const stagedPath = path.join(inputsDir, baseName)
-    fs.copyFileSync(sourceFile, stagedPath, fs.constants.COPYFILE_EXCL)
-    fs.chmodSync(stagedPath, 0o444)
-    const stagedHash = sha256File(stagedPath)
-    if (stagedHash !== beforeHash) {
-      throw new WorkspaceBoundaryError('source_changed', `Input changed while staging: ${rawName}`, rawName)
-    }
-    const afterHash = sha256File(sourceFile)
-    if (afterHash !== beforeHash) {
-      throw new WorkspaceBoundaryError('source_changed', `Input changed while staging: ${rawName}`, rawName)
-    }
-    inputs.push({ name: baseName, stagedPath, sha256: stagedHash, bytes: stat.size })
-  }
-
-  return { root: realStaging, inputsDir, inputs, sourceDir: realSource }
+    return { root: realStaging, inputsDir, inputs, sourceDir: realSource }
   } catch (error) {
-    cleanupStagingWorkspace({root:realStaging})
+    cleanupStagingWorkspace({ root: realStaging })
     throw error
   }
 }
@@ -359,7 +359,13 @@ export function verifyOriginalsUnchanged(staging: Pick<StagingWorkspace, 'source
   return { ok: changed.length === 0, changed }
 }
 
-/** Removes a staging workspace after the task reaches a terminal state. */
+/**
+ * Removes a staging workspace after the task reaches a terminal state.
+ *
+ * Windows may briefly hold a newly-created directory while Search or antivirus scans it.
+ * A bounded retry handles those transient EPERM/EBUSY/ENOTEMPTY failures without an
+ * unbounded wait in the main process.
+ */
 export function cleanupStagingWorkspace(staging: Pick<StagingWorkspace, 'root'>): void {
-  fs.rmSync(staging.root, { recursive: true, force: true })
+  fs.rmSync(staging.root, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 })
 }

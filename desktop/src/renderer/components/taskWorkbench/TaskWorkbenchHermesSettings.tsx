@@ -69,11 +69,10 @@ export function TaskWorkbenchHermesSettings({
   const update = (key: keyof Draft, value: string) => {
     setTestResult(null)
     setMessage(null)
-    setDraft((prev) => ({ ...prev, [key]: value, ...(key === 'gatewayUrl' ? {apiKey:''} : {}) }))
+    setDraft((prev) => ({ ...prev, [key]: value, ...(key === 'gatewayUrl' ? { apiKey: '' } : {}) }))
   }
 
-  const inputClass =
-    'min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground'
+  const inputClass = 'min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground'
   const buttonClass = 'rounded-md border border-border px-3 py-1.5 text-sm disabled:opacity-50'
   const disabled = busy || configBusy || installBusy
 
@@ -141,11 +140,7 @@ export function TaskWorkbenchHermesSettings({
     onError?.(null)
     try {
       const next = await onInstallHermes()
-      setMessage(
-        next.mode === 'hermes'
-          ? 'Hermes 安装完成，真实模式已就绪。'
-          : next.reason
-      )
+      setMessage(next.mode === 'hermes' ? 'Hermes 安装完成，真实模式已就绪。' : next.reason)
     } catch (error) {
       setMessage(`一键安装失败：${errorMessage(error)}`)
     } finally {

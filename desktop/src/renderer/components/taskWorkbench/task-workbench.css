@@ -33,6 +33,7 @@
   }
 
   .oad-tw-main {
+    position: relative;
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
@@ -63,6 +64,71 @@
     width: 100%;
     max-width: 48rem;
     margin-inline: auto;
+  }
+
+  /* Composer card: a pill-shaped surface with a single quiet focus ring. */
+  .oad-tw-composer {
+    background-color: var(--chatgpt-composer, var(--composer-surface, var(--card)));
+    transition:
+      border-color 150ms ease,
+      box-shadow 150ms ease;
+  }
+
+  .oad-tw-composer:focus-within {
+    border-color: var(--ring);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ring) 22%, transparent);
+  }
+
+  /* User turn: right-aligned bubble that matches the chat surface. */
+  .oad-tw-user-bubble {
+    background-color: var(--chatgpt-user-bubble, var(--secondary));
+    line-height: 1.6;
+  }
+
+  /* Stage rail: chips stay quiet until a stage is reached. */
+  .oad-tw-stage-rail li {
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .oad-tw-stage-rail li[data-stage-status='active'] {
+    background-color: var(--info-subtle);
+  }
+
+  .oad-tw-stage-rail li[data-stage-status='failed'] {
+    background-color: var(--error-subtle);
+  }
+
+  .oad-tw-stage-rail li[data-stage-status='pending'],
+  .oad-tw-stage-rail li[data-stage-status='skipped'] {
+    opacity: 0.72;
+  }
+
+  /* Empty state + starter chips. */
+  .oad-tw-empty {
+    animation: oad-tw-rise 220ms ease-out both;
+  }
+
+  .oad-tw-suggestion {
+    transition:
+      transform 150ms ease,
+      border-color 150ms ease,
+      background-color 150ms ease;
+  }
+
+  .oad-tw-suggestion:hover {
+    transform: translateY(-1px);
+    border-color: var(--border-strong);
+  }
+
+  /* Floating "jump to latest" control above the composer. */
+  .oad-tw-scroll-bottom {
+    position: absolute;
+    inset-inline-end: 1.5rem;
+    bottom: 7.5rem;
+    z-index: 10;
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--foreground) 14%, transparent);
   }
 
   .oad-tw-live {
@@ -132,7 +198,7 @@
   @container (width < 48rem) {
     .oad-tw-live .oad-tw-history-pane {
       width: 100%;
-      max-height: 7rem;
+      max-height: 12rem;
       border-inline-end: 0;
       border-bottom: 1px solid var(--border-subtle);
     }
@@ -142,6 +208,10 @@
     }
     .oad-tw-live .oad-tw-composer-dock {
       padding: 0.25rem 0.75rem 0.75rem;
+    }
+    .oad-tw-scroll-bottom {
+      inset-inline-end: 0.75rem;
+      bottom: 6.5rem;
     }
   }
 
@@ -172,8 +242,19 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .oad-tw-enter {
+    .oad-tw-enter,
+    .oad-tw-empty {
       animation: none;
+    }
+
+    .oad-tw-suggestion,
+    .oad-tw-composer,
+    .oad-tw-stage-rail li {
+      transition: none;
+    }
+
+    .oad-tw-suggestion:hover {
+      transform: none;
     }
   }
 }

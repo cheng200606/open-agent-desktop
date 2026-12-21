@@ -252,11 +252,12 @@ export function createInitialTaskRecord(input: {
   }
 }
 
-function applyStateChange(task: TaskRecord, to: TaskState, _reason?: string): TaskRecord | undefined {
+function applyStateChange(task: TaskRecord, to: TaskState): TaskRecord | undefined {
   if (!canTransitionTask(task.state, to)) return undefined
   // A pending approval is only meaningful while the task is awaiting approval;
   // any transition away from that state invalidates the card.
-  const { pendingApproval: _cleared, ...rest } = task
+  const rest = { ...task }
+  delete rest.pendingApproval
   return {
     ...rest,
     state: to,
@@ -287,7 +288,7 @@ export function applyTaskEvent(task: TaskRecord, event: TaskEvent, timestamp?: s
       break
     }
     case 'state.changed': {
-      next = applyStateChange(task, event.payload.to, event.payload.reason)
+      next = applyStateChange(task, event.payload.to)
       if (next) next = { ...next, updatedAt: at }
       break
     }
@@ -313,7 +314,8 @@ export function applyTaskEvent(task: TaskRecord, event: TaskEvent, timestamp?: s
       if (!task.pendingApproval || task.pendingApproval.approvalId !== event.payload.approvalId) {
         return { status: 'stale', task }
       }
-      const { pendingApproval: _cleared, ...rest } = task
+      const rest = { ...task }
+      delete rest.pendingApproval
       next = { ...rest, updatedAt: at }
       break
     }

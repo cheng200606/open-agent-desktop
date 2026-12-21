@@ -76,6 +76,7 @@ interface SetupOptions {
   probe?: boolean
   synthetic?: boolean
   capabilities?: TaskWorkbenchOptions['executorCapabilities']
+  cleanupWorkspace?: TaskWorkbenchOptions['cleanupWorkspace']
   env?: Record<string, string | undefined>
 }
 
@@ -110,6 +111,7 @@ function setup(steps: TurnStep[] = [], options: SetupOptions = {}) {
     stagingParent,
     syntheticTransport: options.synthetic ?? true,
     ...(options.capabilities ? { executorCapabilities: options.capabilities } : {}),
+    ...(options.cleanupWorkspace ? { cleanupWorkspace: options.cleanupWorkspace } : {}),
     env: options.env ?? {}
   })
   const input = (overrides: Partial<StartTaskInput> = {}): StartTaskInput => ({
@@ -209,27 +211,47 @@ describe('TaskWorkbenchOrchestrator lifecycle', () => {
     expect(ctx.fake.started).toHaveLength(1)
   })
 
+  it('does not turn a committed result into an IPC error when staging cleanup is blocked', async () => {
+    let cleanupRoot: string | undefined
+    const ctx = setup([], {
+      cleanupWorkspace: (staging) => {
+        cleanupRoot = staging.root
+        throw Object.assign(new Error('simulated persistent directory lock'), { code: 'EPERM' })
+      }
+    })
+    const task = await ctx.orchestrator.startTask(ctx.input())
+
+    const done = await ctx.orchestrator.approve(task.id, decisionFor(task))
+    expect(done.state).toBe('succeeded')
+    expect(fs.readFileSync(path.join(ctx.targetRoot, 'report.md'), 'utf8')).toBe(GOLDEN)
+    expect(cleanupRoot).toBe(path.join(ctx.stagingParent, `staging-${task.id}`))
+    // The blocked directory remains isolated under staging; the committed artifact is unaffected.
+    expect(fs.existsSync(path.join(ctx.stagingParent, `staging-${task.id}`))).toBe(true)
+  })
+
   it('opens only committed, unchanged artifacts under the original destination after restart', async () => {
     const ctx = setup()
     const awaiting = await ctx.orchestrator.startTask(ctx.input())
-    expect(() => verifiedArtifactPath(ctx.store,awaiting.id)).toThrow()
-    await ctx.orchestrator.approve(awaiting.id,decisionFor(awaiting))
-    const fresh = new TaskEventStore({baseDir:ctx.storeDir})
-    const file = path.join(ctx.targetRoot,'report.md')
-    expect(verifiedArtifactPath(fresh,awaiting.id)).toBe(file)
-    fs.writeFileSync(file,GOLDEN.replace('842','999'))
-    expect(() => verifiedArtifactPath(fresh,awaiting.id)).toThrow()
+    expect(() => verifiedArtifactPath(ctx.store, awaiting.id)).toThrow()
+    await ctx.orchestrator.approve(awaiting.id, decisionFor(awaiting))
+    const fresh = new TaskEventStore({ baseDir: ctx.storeDir })
+    const file = path.join(ctx.targetRoot, 'report.md')
+    expect(verifiedArtifactPath(fresh, awaiting.id)).toBe(file)
+    fs.writeFileSync(file, GOLDEN.replace('842', '999'))
+    expect(() => verifiedArtifactPath(fresh, awaiting.id)).toThrow()
     fs.unlinkSync(file)
-    expect(() => verifiedArtifactPath(fresh,awaiting.id)).toThrow()
+    expect(() => verifiedArtifactPath(fresh, awaiting.id)).toThrow()
   })
 
   it('returns early for background starts, blocks a second execution and permits stopping', async () => {
     const ctx = setup()
     const task = await ctx.orchestrator.startTask(ctx.input(), true)
     expect(task.state).toBe('preparing')
-    await expect(ctx.orchestrator.startTask(ctx.input({requestId:'other'}), true)).rejects.toMatchObject({ code:'invalid_request' })
+    await expect(ctx.orchestrator.startTask(ctx.input({ requestId: 'other' }), true)).rejects.toMatchObject({
+      code: 'invalid_request'
+    })
     const active = ctx.store.getTask(task.id)!
-    const stopped = await ctx.orchestrator.stop(task.id,{taskId:task.id,expectedRevision:active.revision})
+    const stopped = await ctx.orchestrator.stop(task.id, { taskId: task.id, expectedRevision: active.revision })
     expect(stopped.state).toBe('cancelled')
     await waitFor(() => !ctx.orchestrator.hasActiveWork() || undefined)
     expect(ctx.store.listTasks()).toHaveLength(1)
@@ -237,10 +259,10 @@ describe('TaskWorkbenchOrchestrator lifecycle', () => {
 
   it('refuses to treat the previous report as an input before sending data', async () => {
     const ctx = setup()
-    const task = await ctx.orchestrator.startTask(ctx.input({targetRoot:ctx.sourceDir,outputName:'A.md'}))
+    const task = await ctx.orchestrator.startTask(ctx.input({ targetRoot: ctx.sourceDir, outputName: 'A.md' }))
     expect(task.state).toBe('failed')
     expect(ctx.fake.started).toHaveLength(0)
-    expect(fs.readFileSync(path.join(ctx.sourceDir,'a.md'),'utf8')).toBe(SOURCE_A)
+    expect(fs.readFileSync(path.join(ctx.sourceDir, 'a.md'), 'utf8')).toBe(SOURCE_A)
   })
 
   it('returns the existing task when the feature flag is off only for new tasks (flag blocks creation)', async () => {
@@ -262,6 +284,10 @@ describe('TaskWorkbenchOrchestrator validation', () => {
     expect(ctx.fake.started).toHaveLength(1)
     expect(ctx.fake.sessions[0].turns).toHaveLength(2)
     expect(ctx.fake.sessions[0].turns[1]).toContain('missing_line')
+    expect(ctx.fake.sessions[0].turns[1]).toContain('First call read_file')
+    expect(ctx.fake.sessions[0].turns[1]).toContain('Then call write_file')
+    expect(ctx.fake.sessions[0].turns[1]).toContain('Do not use a partial edit')
+    expect(ctx.fake.sessions[0].turns[1]).toContain(GOLDEN.trimEnd())
     const validations = ctx.store
       .readEvents(task.id)
       .filter((event): event is Extract<TaskEvent, { type: 'validation.result' }> => event.type === 'validation.result')
@@ -393,7 +419,7 @@ describe('TaskWorkbenchOrchestrator stop and interruption', () => {
     const pending = ctx.orchestrator.startTask(ctx.input())
     await waitFor(() => ctx.fake.sessions[0])
     const [task] = ctx.store.listTasks()
-    await ctx.orchestrator.stop(task.id, {taskId:task.id, expectedRevision:task.revision})
+    await ctx.orchestrator.stop(task.id, { taskId: task.id, expectedRevision: task.revision })
     held.resolve()
     expect((await pending).state).toBe('cancelled')
     expect(ctx.fake.sessions[0].turns).toEqual([])
@@ -405,7 +431,7 @@ describe('TaskWorkbenchOrchestrator stop and interruption', () => {
   it('does not submit changed inputs when they change during preflight', async () => {
     const ctx = setup()
     const pending = ctx.orchestrator.startTask(ctx.input())
-    fs.appendFileSync(path.join(ctx.sourceDir,'a.md'), 'new input')
+    fs.appendFileSync(path.join(ctx.sourceDir, 'a.md'), 'new input')
     expect((await pending).error?.code).toBe('input_changed')
     expect(ctx.fake.started).toHaveLength(0)
     expect(fs.readdirSync(ctx.stagingParent)).toEqual([])
@@ -560,7 +586,7 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
       targetRootForTask: (task) => targets[task.requestId]
     })
 
-    const reconciled = await fresh.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reconciled = await fresh.reconcileAfterRestart()
 
     // 1) Rename landed before the crash: complete the task from disk, no rewrite.
     const first = reconciled.find((task) => task.id === committedTask.id)!
@@ -582,10 +608,14 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
     const ctx = setup()
     const task = await fabricate(ctx, 'recovery')
     fs.writeFileSync(path.join(ctx.targetRoot, 'report.md'), GOLDEN)
-    const fresh = new TaskWorkbenchOrchestrator({store:ctx.store,bridge:ctx.bridge,stagingParent:ctx.stagingParent})
-    const [result] = await fresh.reconcileAfterRestart({targetRoot:ctx.storeDir})
+    const fresh = new TaskWorkbenchOrchestrator({
+      store: ctx.store,
+      bridge: ctx.bridge,
+      stagingParent: ctx.stagingParent
+    })
+    const [result] = await fresh.reconcileAfterRestart()
     expect(result.state).toBe('succeeded')
-    expect(verifiedArtifactPath(ctx.store,task.id)).toBe(path.join(ctx.targetRoot,'report.md'))
+    expect(verifiedArtifactPath(ctx.store, task.id)).toBe(path.join(ctx.targetRoot, 'report.md'))
     expect(ctx.store.getApprovalContext(task.id)).toBeUndefined()
   })
 
@@ -616,7 +646,7 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
       { seq: 2, type: 'state.changed', payload: { from: 'queued', to: 'preparing' } },
       { seq: 3, type: 'state.changed', payload: { from: 'preparing', to: 'running' } }
     ])
-    const reconciled = await ctx.orchestrator.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reconciled = await ctx.orchestrator.reconcileAfterRestart()
     const interrupted = reconciled.find((item) => item.id === task.id)!
     expect(interrupted.state).toBe('interrupted')
     expect(interrupted.pendingApproval).toBeUndefined()
@@ -641,7 +671,7 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
       stagingParent: ctx.stagingParent,
       syntheticTransport: true
     })
-    const reconciled = await fresh.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reconciled = await fresh.reconcileAfterRestart()
     const reissued = reconciled.find((task) => task.id === original.id)!
     expect(reissued.state).toBe('awaitingApproval')
     expect(reissued.revision).toBe(original.revision + 1)
@@ -683,7 +713,7 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
       stagingParent: ctx.stagingParent,
       syntheticTransport: true
     })
-    const reconciled = await fresh.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reconciled = await fresh.reconcileAfterRestart()
     const reissued = reconciled.find((task) => task.id === original.id)!
     expect(reissued.state).toBe('awaitingApproval')
     expect(reissued.pendingApproval?.approvalId).not.toBe(oldApproval.approvalId)

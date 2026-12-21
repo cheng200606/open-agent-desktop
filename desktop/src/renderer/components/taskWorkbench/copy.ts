@@ -5,7 +5,15 @@
  * would require adding keys to every locale (en-us/zh-cn/...) and this workbench is a zh-CN
  * Windows v0.1 surface; T04 deliberately avoids touching shared locale files.
  */
-import type { TaskErrorCode, TaskEvent, TaskFailureCode, TaskRuntimeId, TaskState } from '@shared/ai/taskWorkbench'
+import { isTerminalTaskState } from '@shared/ai/taskWorkbench'
+import type {
+  TaskErrorCode,
+  TaskEvent,
+  TaskFailureCode,
+  TaskRecord,
+  TaskRuntimeId,
+  TaskState
+} from '@shared/ai/taskWorkbench'
 
 export type TaskTone = 'neutral' | 'info' | 'success' | 'warning' | 'danger'
 
@@ -478,4 +486,176 @@ export function resolveArtifactHref(path: string): string | null {
   if (segments.length === 0) return null
   if (segments.some((segment) => segment === '..')) return null
   return `./${segments.map((segment) => encodeURIComponent(segment)).join('/')}`
+}
+
+/* ------------------------------------------------------------------ *
+ * Stage rail — a structured "what is happening / what comes next" view.
+ *
+ * Stages are derived from observed `state.changed` events plus the persisted
+ * record; nothing is invented. When the log does not say where a task stopped
+ * (cancelled / interrupted) the last observed stage stays highlighted and the
+ * remaining stages stay pending.
+ * ------------------------------------------------------------------ */
+
+export type TaskStageId = 'queued' | 'preparing' | 'running' | 'validating' | 'approval' | 'committing' | 'done'
+
+export interface TaskStage {
+  readonly id: TaskStageId
+  readonly label: string
+  readonly hint: string
+}
+
+export const TASK_STAGES: readonly TaskStage[] = [
+  { id: 'queued', label: '排队', hint: '等待执行器空闲' },
+  { id: 'preparing', label: '准备', hint: '建立执行器会话与工作区' },
+  { id: 'running', label: '执行', hint: '执行器生成候选内容' },
+  { id: 'validating', label: '校验', hint: '独立校验候选内容' },
+  { id: 'approval', label: '审批', hint: '等待你批准后才会写入' },
+  { id: 'committing', label: '写入', hint: '把已批准的内容写入目标文件' },
+  { id: 'done', label: '完成', hint: '产物已写入并通过校验' }
+]
+
+export type TaskStageStatus = 'pending' | 'active' | 'done' | 'failed' | 'skipped'
+
+export interface TaskStageState {
+  readonly stage: TaskStage
+  readonly status: TaskStageStatus
+}
+
+export interface TaskStageView {
+  readonly stages: readonly TaskStageState[]
+  readonly currentId: TaskStageId | null
+}
+
+/** Stage a state belongs to; `null` for `cancelling` and every terminal failure. */
+export function taskStageOfState(state: TaskState): TaskStageId | null {
+  switch (state) {
+    case 'queued':
+      return 'queued'
+    case 'preparing':
+      return 'preparing'
+    case 'running':
+      return 'running'
+    case 'validating':
+      return 'validating'
+    case 'awaitingApproval':
+      return 'approval'
+    case 'committing':
+      return 'committing'
+    case 'succeeded':
+      return 'done'
+    default:
+      return null
+  }
+}
+
+/** Where a failure code most plausibly stopped the task. */
+export function taskStageOfFailure(code: TaskFailureCode): TaskStageId {
+  switch (code) {
+    case 'gateway_offline':
+    case 'runtime_unavailable':
+    case 'start_timeout':
+    case 'isolation_unverified':
+      return 'preparing'
+    case 'validation_failed':
+      return 'validating'
+    case 'approval_rejected':
+    case 'approval_stale':
+    case 'approval_replayed':
+    case 'target_changed':
+    case 'candidate_changed':
+    case 'input_changed':
+      return 'approval'
+    case 'write_failed':
+    case 'disk_full':
+      return 'committing'
+    default:
+      return 'running'
+  }
+}
+
+export function deriveTaskStages(task: TaskRecord | null, events: readonly TaskEvent[]): TaskStageView {
+  const stages: Array<{ stage: TaskStage; status: TaskStageStatus }> = TASK_STAGES.map((stage) => ({
+    stage,
+    status: 'pending' as TaskStageStatus
+  }))
+  if (!task) return { stages, currentId: null }
+
+  let lastKnown: TaskStageId | null = null
+  for (const event of events) {
+    if (event.type !== 'state.changed') continue
+    const id = taskStageOfState(event.payload.to)
+    if (id) lastKnown = id
+  }
+
+  const terminal = isTerminalTaskState(task.state)
+  let currentId: TaskStageId | null
+  if (!terminal) {
+    currentId = taskStageOfState(task.state) ?? lastKnown
+  } else if (task.state === 'succeeded') {
+    currentId = 'done'
+  } else if (task.state === 'failed' || task.state === 'rejected') {
+    currentId = task.error ? taskStageOfFailure(task.error.code) : (lastKnown ?? 'running')
+  } else {
+    currentId = lastKnown
+  }
+
+  if (task.state === 'succeeded') {
+    for (const entry of stages) entry.status = 'done'
+    return { stages, currentId }
+  }
+
+  const currentIndex = currentId ? TASK_STAGES.findIndex((stage) => stage.id === currentId) : -1
+  const failed = task.state === 'failed' || task.state === 'rejected'
+  const skipped = task.state === 'cancelled' || task.state === 'interrupted'
+  stages.forEach((entry, index) => {
+    if (index < currentIndex) entry.status = 'done'
+    else if (index === currentIndex) entry.status = failed ? 'failed' : skipped ? 'skipped' : 'active'
+    else entry.status = 'pending'
+  })
+  return { stages, currentId }
+}
+
+/* ------------------------------------------------------------------ *
+ * Empty-state starters. Clicking one only prefills the composer and moves
+ * focus into it — it never submits (see handoff/FRONTEND_CHATGPT_REDESIGN.md).
+ * ------------------------------------------------------------------ */
+
+export interface TaskSuggestion {
+  readonly id: string
+  readonly label: string
+  readonly prompt: string
+}
+
+export const TASK_SUGGESTIONS: readonly TaskSuggestion[] = [
+  { id: 'todos', label: '列出未完成事项', prompt: '列出所有未完成事项，按来源文件分组。' },
+  { id: 'weekly', label: '整理成周报', prompt: '把目录里的会议纪要整理成一份周报，按主题分组并标注负责人。' },
+  { id: 'verify', label: '核对数字与来源', prompt: '核对 report.md 中的数字与来源文件是否一致，列出不一致之处。' }
+]
+
+/* ------------------------------------------------------------------ *
+ * History grouping (Recents-style buckets).
+ * ------------------------------------------------------------------ */
+
+export type HistoryBucket = 'today' | 'yesterday' | 'week' | 'older' | 'unknown'
+
+export const HISTORY_BUCKET_LABELS: Record<Exclude<HistoryBucket, 'unknown'>, string> = {
+  today: '今天',
+  yesterday: '昨天',
+  week: '本周',
+  older: '更早'
+}
+
+export function historyBucket(updatedAt: string, now: number = Date.now()): HistoryBucket {
+  const time = Date.parse(updatedAt ?? '')
+  if (!Number.isFinite(time)) return 'unknown'
+  const day = 24 * 60 * 60 * 1000
+  const startOfToday = new Date(now)
+  startOfToday.setHours(0, 0, 0, 0)
+  const startOfYesterday = startOfToday.getTime() - day
+  const startOfWeek = startOfToday.getTime() - 6 * day
+  if (time >= startOfToday.getTime()) return 'today'
+  if (time >= startOfYesterday) return 'yesterday'
+  if (time >= startOfWeek) return 'week'
+  return 'older'
 }

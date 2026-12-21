@@ -1,1 +1,1 @@
-export { default } from '@renderer/components/task-workbench/TaskWorkspace'
+export { TaskWorkspace as default } from '@renderer/components/taskWorkbench'
