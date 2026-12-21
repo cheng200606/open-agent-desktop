@@ -85,6 +85,16 @@ import {
   encodePinCursor
 } from './utils/pinnedListCursor'
 
+export interface SessionCreatedEvent {
+  readonly sessionId: string
+  readonly agentId: string | null
+  readonly workspaceId: string
+}
+
+const _onSessionCreated = new Emitter<SessionCreatedEvent>()
+/** Fired after a session row is committed. Upper layers bridge this to OpenAgent Core. */
+export const onSessionCreated = _onSessionCreated.event
+
 const logger = loggerService.withContext('AgentSessionService')
 
 const DEFAULT_LIMIT = 50
@@ -461,7 +471,9 @@ export class AgentSessionService {
       }
     )
     this.notifyReadModelChange([id], 'membership')
-    return this.getById(id)
+    const created = this.getById(id)
+    _onSessionCreated.fire({ sessionId: created.id, agentId: created.agentId ?? null, workspaceId: created.workspaceId })
+    return created
   }
 
   /**

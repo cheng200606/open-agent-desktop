@@ -1,3 +1,4 @@
+import { emitToolApprovalRequested, emitToolApprovalResolved } from '@main/ai/core'
 import { loggerService } from '@logger'
 import { Emitter, type Event } from '@main/core/lifecycle'
 
@@ -103,6 +104,16 @@ class ToolApprovalRegistry {
     }
 
     this.pending.set(approvalId, stored)
+    try {
+      emitToolApprovalRequested({
+        approvalId,
+        toolName: entry.toolName,
+        sessionId: entry.sessionId,
+        callId: entry.toolCallId
+      })
+    } catch {
+      // Event observers must never break approval registration.
+    }
     return true
   }
 
@@ -143,6 +154,17 @@ class ToolApprovalRegistry {
     this.pending.delete(approvalId)
     this.detachAbort(entry)
     entry.resolve(decision)
+    try {
+      emitToolApprovalResolved({
+        approvalId,
+        toolName: entry.toolName,
+        approved: decision.approved === true,
+        sessionId: entry.sessionId,
+        ...(decision.reason ? { reason: decision.reason } : {})
+      })
+    } catch {
+      // Event observers must never break approval dispatch.
+    }
     return {
       sessionId: entry.sessionId,
       contextId: entry.contextId,

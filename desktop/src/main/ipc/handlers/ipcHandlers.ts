@@ -37,6 +37,8 @@ import { navigationHandlers } from './navigation'
 import { notificationHandlers } from './notification'
 import { nutstoreHandlers } from './nutstore'
 import { oauthHandlers } from './oauth'
+import { openAgentCoreHandlers } from './openAgentCore'
+import { openAgentUnifiedPluginsHandlers } from './openAgentUnifiedPlugins'
 import { openAgentPluginsHandlers } from './openAgentPlugins'
 import { openclawHandlers } from './openclaw'
 import { ovmsHandlers } from './ovms'
@@ -111,6 +113,8 @@ export const ipcHandlers: IpcHandlersFor<IpcRequestSchemas> = {
   ...nutstoreHandlers,
   ...oauthHandlers,
   ...openAgentPluginsHandlers,
+  ...openAgentCoreHandlers,
+  ...openAgentUnifiedPluginsHandlers,
   ...openclawHandlers,
   ...ovmsHandlers,
   ...pdfjsHandlers,

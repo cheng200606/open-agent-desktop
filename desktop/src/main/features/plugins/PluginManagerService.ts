@@ -13,6 +13,7 @@ import { mcpServerService, type PluginMcpChanges } from '@data/services/McpServe
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { pluginInstallationService } from '@data/services/PluginInstallationService'
 import { pluginStorageService } from '@data/services/PluginStorageService'
+import { emitPluginLifecycle } from '@main/ai/core'
 import { loggerService } from '@logger'
 import { skillService, type PreparedPluginSkillsSync } from '@main/ai/skills/SkillService'
 import { BaseService, DependsOn, Injectable, LifecycleState, Phase, ServicePhase } from '@main/core/lifecycle'
@@ -926,7 +927,9 @@ export class PluginManagerService extends BaseService {
         }
         if (enabled) await registry.activatePlugin(pluginId)
         else await registry.deactivatePlugin(pluginId)
-        return this.broadcastStateChanged(builtinSummary(builtin))
+        const summary = this.broadcastStateChanged(builtinSummary(builtin))
+        this.emitLifecycleForState(summary)
+        return summary
       }
       const existing = pluginInstallationService.getById(pluginId)
       if (!existing) {
@@ -941,6 +944,7 @@ export class PluginManagerService extends BaseService {
 
       const updated = pluginInstallationService.getById(pluginId) ?? { ...existing, installState: nextState }
       const summary = this.broadcastStateChanged(rowToDescriptorSummary(updated))
+      this.emitLifecycleForState(summary)
       await Promise.all([
         application.get('McpRuntimeService').reconcilePluginServers(pluginId),
         skillService.setPluginSkillsEnabled(pluginId, enabled)
@@ -1568,5 +1572,14 @@ export class PluginManagerService extends BaseService {
     const update = { ...summary, revision: ++this.catalogRevision }
     application.get('IpcApiService').broadcast('plugin.state_changed', update)
     return update
+  }
+
+  private emitLifecycleForState(summary: PluginDescriptorSummary): void {
+    try {
+      const enabled = summary.installState === 'installed-enabled' && summary.runtimeState !== 'faulted'
+      emitPluginLifecycle(enabled ? 'plugin.loaded' : 'plugin.unloaded', summary.id, summary.builtin ? 'cherry-builtin' : 'cherry-package')
+    } catch {
+      // Observers must never alter Cherry plugin state transitions.
+    }
   }
 }

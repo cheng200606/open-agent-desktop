@@ -5,6 +5,7 @@ import path from 'node:path'
 import { safeStorage } from 'electron'
 
 import { application } from '@application'
+import { createTaskCoreEventObserver } from '@main/ai/core'
 import { loggerService } from '@logger'
 import { isTaskWorkbenchEnabled } from '@shared/ai/taskWorkbench'
 import type {
@@ -198,6 +199,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
         stagingParent: this.stagingParent,
         syntheticTransport: true,
         env: { ...this.env, CS_TASK_WORKBENCH: '1' },
+        onTaskEvent: createTaskCoreEventObserver(),
         onTaskSucceeded: (task) =>
           getOpenAgentPluginRuntime().emitWorkflow('task.completed', {
             taskId: task.id,
@@ -372,6 +374,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
           blocksDirectWrites: true
         },
         env: { ...this.env, CS_TASK_WORKBENCH: '1' },
+        onTaskEvent: createTaskCoreEventObserver(),
         onTaskSucceeded: (task) =>
           getOpenAgentPluginRuntime().emitWorkflow('task.completed', {
             taskId: task.id,

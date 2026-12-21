@@ -62,6 +62,7 @@ import { CodeCliService, LocalAgentInstallService } from '@main/services/cliHost
 import { CodeBuddyWebUiService } from '@main/services/CodeBuddyWebUiService'
 import { CommandService } from '@main/services/CommandService'
 import { ComputerUseService } from '@main/services/ComputerUseService'
+import { OpenAgentCoreService } from '@main/ai/core'
 import { ConversationImportService } from '@main/services/conversationImport/ConversationImportService'
 import { ConversationNavigationService } from '@main/services/ConversationNavigationService'
 import { ConversationNotificationService } from '@main/services/ConversationNotificationService'
@@ -138,6 +139,7 @@ import { WebviewService } from '@main/services/webview'
  */
 export const services = {
   ConversationImportService,
+  OpenAgentCoreService,
   ComputerUseService,
   AutomationReplService,
   RemoteAccessService,

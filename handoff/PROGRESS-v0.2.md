@@ -65,3 +65,23 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 ## Phase 0 全面审计（2026-12-21 本轮新增）
 
 按《OpenAgent 独立化与能力融合开发规划》完成 Phase 0 现场审计，交付物位于 [docs/phase0/](../docs/phase0/01-project-audit.md)（现状审计、架构分析、外部项目复用评估、功能差距、测试基线、风险清单），长期总路线图位于 [docs/ROADMAP.md](../docs/ROADMAP.md)。本轮在当前工作树实跑：主进程聚焦 142 passed / 11 skipped（11 files，含 taskWorkbench、plugins、taskAcpBridge）、渲染层 67 passed（6 files）、共享 9 passed、lint 0/0、三组 typecheck 退出 0、electron-vite build 成功；严格独立扫描仍命中 `wslHermesSandbox.ts`/`wslHermesTransport.ts`。未运行全量单测、真实 Electron/WSL/网关与 PowerShell 7 脚本（当前只有 pwsh 5.1）。审计确认 Cherry 基线已含 Computer Use、Browser、MCP、知识库、部分 Memory/Skills 与 DI/事件基础，后续优先统一接口与收编，禁止重复造轮子。未提交、推送或发布。
+
+
+## Phase 1 架构统一首个闭环（2026-12-21 T29）
+
+新增 [T29 状态页](status/T29.md)：实现 OpenAgent Core 统一契约（事件总线/能力注册中心/工具调度器，共享层 + 主进程单例）、任务工作台事件桥接、插件生命周期与能力同步、Cherry 能力聚合（Providers/Models、MCP、Skills、Computer Use/Browser 偏好门控）、以及只读 IPC（openagent_core.info/refresh/events）。实跑：Core 共享 5 passed、主进程聚焦 149 passed / 11 skipped（18 files，含 core/taskWorkbench/plugins/ACP 桥/IPC）、渲染 67 passed、共享 14 passed、全量 lint 0/0、三组 typecheck 0、electron-vite build 成功。未执行真实 Electron/WSL/网关；未合并插件双轨（Cherry plugin-sdk 与自研 ai/plugins），列为 Phase 1 下一决策。未提交、推送或发布。
+
+
+## Phase 1 插件双轨统一门面与事件扩展（2026-12-21 T30）
+
+新增 [T30 状态页](status/T30.md)：统一插件描述符与门面 `UnifiedPluginManager`（Cherry PluginManagerService + OpenAgentPluginRuntime 合并视图、能力投影、开关路由、`openagent_plugins.unified/unified_set_enabled` IPC），Cherry 插件生命周期接入 Core 事件；Core 事件扩展到 `conversation.created`、`message.received`、`tool.approval.requested/resolved`（数据层用 Emitter 桥接以遵守 import-boundary）。实跑：UnifiedPluginManager 6 passed、双族桥接 1 passed、统一 IPC 1 passed、Core 事件桥接 5 passed、sessionEvents 1 passed、approval coreEvents 1 passed、Cherry PluginManagerService 49 passed、会话/消息 252 passed；聚焦主进程 22 files passed / 3 skipped（227 passed / 11 skipped）、渲染 67 passed、共享 590 passed、全量 lint 0/0、三组 typecheck 0、electron-vite build 成功。已知非本轮引入失败：Windows 符号链接 EPERM 导致 sandboxPolicy/sandboxAdapters/userDataSqliteGuard 7 tests 失败（既有边界）。未提交、推送或发布。
+
+
+## Phase 1 收尾与 Phase 2 最小闭环（2026-12-21 T31）
+
+新增 [T31 状态页](status/T31.md)：统一插件安装/卸载入口与 IPC（`openagent_plugins.unified_install/unified_uninstall`）、独立统一权限/风险模型 `permissionRiskModel.ts` 与 `permissionGuard.ts`、MCP 与 Computer Use 工具事件接入 Core 事件总线、通用 Agent Task 状态机、可注入 `AgentRuntime`（Planner/Executor/Reflector/Retry）、Core 事件桥和 `AgentEvaluator` 固定套件。实跑：风险模型 5、权限门禁 3、风险集成 1、MCP/CU 事件 1、UnifiedPluginManager 8、Agent Task 4、Agent Runtime 5、Core Agent 桥 1、Evaluator 共享 3 + Runtime 1 全部通过；聚焦主进程 27 files passed / 3 skipped（231 passed / 11 skipped）、共享 26 passed、全量 lint 0/0、三组 typecheck 0、electron-vite build 成功。注意：本轮误覆盖过的 `src/shared/ai/permissionRisk.ts` 已从 Git 恢复，新模型在独立 `permissionRiskModel.ts`。既有 Windows 符号链接 EPERM 7 项失败未变。未提交、推送或发布。
+
+
+## Phase 2 真实可验证执行与任务持久化（2026-12-21 T32）
+
+新增 [T32 状态页](status/T32.md)：`AgentTaskStore`（task.json 原子快照 + events.jsonl + `recoverInterrupted()` 将中断非终态任务标记 PAUSED）、`AgentRuntime` 可选 store 与 `run(goal, existing)` 恢复、`localToolRuntime.ts`（显式步骤 Planner + Core Tool Dispatcher Executor）、`hermesRuntimeAdapter.ts`（复用 TaskAcpBridge 的可选 Hermes ACP Planner/Executor）。实跑：agentRuntimePersistence 6 passed、hermesRuntimeAdapter 2 passed、runtime 聚焦 5 files/14 passed、共享 runtime/risk 3 files/12 passed、全量 lint 0/0、三组 typecheck 0、electron-vite build 成功。既有 Windows 符号链接 EPERM/路径分隔符失败未变（connections.test.ts 2 项等）。未执行真实 WSL/网关 Hermes 闭环；未提交、推送或发布。

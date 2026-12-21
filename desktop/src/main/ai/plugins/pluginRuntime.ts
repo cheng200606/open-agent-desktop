@@ -25,8 +25,14 @@ import {
   type OpenAgentPluginsInfo
 } from '@shared/ai/openAgentPlugins'
 
+import { emitPluginLifecycle as emitPluginLifecycleFromRuntime, syncPluginCapabilities } from '@main/ai/core'
 import { copyPluginIntoStore, loadPluginManifest, PLUGIN_MANIFEST_FILENAME, resolvePluginFile } from './manifest'
 import { createPluginHandle, type PluginHandle } from './pluginHandles'
+
+export interface PluginRuntimeObserver {
+  readonly onLoaded?: (plugin: { readonly id: string; readonly kind: string }) => void
+  readonly onUnloaded?: (plugin: { readonly id: string; readonly kind: string; readonly reason?: string }) => void
+}
 
 const STATE_FILENAME = 'plugins-state.json'
 const PLUGINS_DIRNAME = 'plugins'
@@ -92,6 +98,7 @@ export class OpenAgentPluginRuntime {
   private readonly logs = new Map<string, string[]>()
   private initialized = false
   private loadingPromise: Promise<void> | null = null
+  private readonly observers = new Set<PluginRuntimeObserver>()
 
   constructor(options: OpenAgentPluginRuntimeOptions) {
     this.baseDir = path.resolve(options.baseDir)
@@ -99,6 +106,38 @@ export class OpenAgentPluginRuntime {
     this.statePath = path.join(this.baseDir, STATE_FILENAME)
     this.now = options.now ?? (() => new Date().toISOString())
     this.state = this.readState()
+  }
+
+  /** Subscribe to plugin lifecycle transitions. Returns an unsubscribe function. */
+  addObserver(observer: PluginRuntimeObserver): () => void {
+    this.observers.add(observer)
+    return () => {
+      this.observers.delete(observer)
+    }
+  }
+
+  private notifyLoaded(record: PluginRecord): void {
+    for (const observer of this.observers) {
+      try {
+        observer.onLoaded?.({ id: record.id, kind: record.manifest?.kind ?? 'tool' })
+      } catch {
+        // Observers must never break plugin lifecycle.
+      }
+    }
+  }
+
+  private notifyUnloaded(record: PluginRecord, reason?: string): void {
+    for (const observer of this.observers) {
+      try {
+        observer.onUnloaded?.({
+          id: record.id,
+          kind: record.manifest?.kind ?? 'tool',
+          ...(reason ? { reason } : {})
+        })
+      } catch {
+        // Observers must never break plugin lifecycle.
+      }
+    }
   }
 
   private readState(): StoredState {
@@ -234,6 +273,7 @@ export class OpenAgentPluginRuntime {
       record.status = handle.status
       record.lastError = handle.lastError
       this.addLog(record.id, `插件已启动（${manifest.runtime}）`)
+      this.notifyLoaded(record)
     } catch (error) {
       if (record.handle === handle) {
         record.status = handle.status === 'running' ? 'error' : handle.status
@@ -248,12 +288,14 @@ export class OpenAgentPluginRuntime {
   private async stopRecord(record: PluginRecord): Promise<void> {
     const handle = record.handle
     record.handle = null
+    const wasActive = handle != null || record.status === 'running' || record.status === 'starting'
     if (handle) {
       await handle.stop().catch(() => undefined)
       this.addLog(record.id, '插件已停用')
     }
     record.status = 'stopped'
     record.lastError = undefined
+    if (wasActive) this.notifyUnloaded(record, 'disabled')
   }
 
   private viewOf(record: PluginRecord): OpenAgentPluginView {
@@ -294,7 +336,9 @@ export class OpenAgentPluginRuntime {
       this.state.developerMode = true
       this.persist()
       await this.loadEnabled()
-      return this.getInfo()
+      const info = await this.getInfo()
+      void syncPluginCapabilities(this)
+      return info
     }
     // Turning developer mode off is the "disable everything" switch: stop processes and clear enabled flags.
     for (const record of this.records.values()) {
@@ -314,7 +358,9 @@ export class OpenAgentPluginRuntime {
     }
     this.state.developerMode = false
     this.persist()
-    return this.getInfo()
+    const info = await this.getInfo()
+    void syncPluginCapabilities(this)
+    return info
   }
 
   async install(sourceDir: string): Promise<OpenAgentPluginsInfo> {
@@ -344,7 +390,9 @@ export class OpenAgentPluginRuntime {
     this.addLog(manifest.id, `已从本地文件夹安装：${source}`)
     this.state.plugins[manifest.id] = { enabled: false, installedAt }
     this.persist()
-    return this.getInfo()
+    const info = await this.getInfo()
+    void syncPluginCapabilities(this)
+    return info
   }
 
   async uninstall(id: string): Promise<OpenAgentPluginsInfo> {
@@ -357,7 +405,10 @@ export class OpenAgentPluginRuntime {
     this.logs.delete(id)
     fs.rmSync(record.dir, { recursive: true, force: true })
     this.persist()
-    return this.getInfo()
+    this.notifyUnloaded(record, 'uninstalled')
+    const info = await this.getInfo()
+    void syncPluginCapabilities(this)
+    return info
   }
 
   async setEnabled(id: string, enabled: boolean): Promise<OpenAgentPluginsInfo> {
@@ -379,7 +430,9 @@ export class OpenAgentPluginRuntime {
       this.state.plugins[id] = { enabled: false, installedAt: record.installedAt }
       this.persist()
     }
-    return this.getInfo()
+    const info = await this.getInfo()
+    void syncPluginCapabilities(this)
+    return info
   }
 
   async getLogs(id: string): Promise<OpenAgentPluginLogs> {
@@ -503,11 +556,21 @@ export class OpenAgentPluginRuntime {
 
 let singleton: OpenAgentPluginRuntime | null = null
 
+function attachCorePluginObservers(runtime: OpenAgentPluginRuntime): OpenAgentPluginRuntime {
+  runtime.addObserver({
+    onLoaded: ({ id, kind }) => emitPluginLifecycleFromRuntime('plugin.loaded', id, kind),
+    onUnloaded: ({ id, kind }) => emitPluginLifecycleFromRuntime('plugin.unloaded', id, kind)
+  })
+  return runtime
+}
+
 export function getOpenAgentPluginRuntime(): OpenAgentPluginRuntime {
   if (!singleton) {
-    singleton = new OpenAgentPluginRuntime({
-      baseDir: path.join(application.getPath('app.userdata'), 'OpenAgentPlugins')
-    })
+    singleton = attachCorePluginObservers(
+      new OpenAgentPluginRuntime({
+        baseDir: path.join(application.getPath('app.userdata'), 'OpenAgentPlugins')
+      })
+    )
   }
   return singleton
 }

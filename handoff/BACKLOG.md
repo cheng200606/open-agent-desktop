@@ -49,6 +49,8 @@
 
 **2026-12-21 Phase 0 审计**：按《OpenAgent 独立化与能力融合开发规划》完成现场审计与基线建立，交付物见 [docs/phase0/](../docs/phase0/01-project-audit.md)，长期总路线图见 [docs/ROADMAP.md](../docs/ROADMAP.md)。本轮实跑聚焦主进程 142 passed / 11 skipped、渲染 67 passed、共享 9 passed、lint 0/0、三组 typecheck 0、electron-vite build 成功；严格独立扫描仍命中 `wslHermesSandbox.ts`/`wslHermesTransport.ts`。未运行全量单测、真实 Electron/WSL/网关与 PowerShell 7 脚本（本机仅 pwsh 5.1）。审计确认 Cherry 基线已有 Computer Use、Browser、MCP、知识库、部分 Memory/Skills 与 DI/事件基础，后续 Phase 1 先统一接口与收编，不重复造轮子。未提交、推送或发布。
 
+**2026-12-21 Phase 1 T29/T30/T31；Phase 2 T32**：OpenAgent Core 统一契约与桥接（[T29](status/T29.md)）；插件双轨统一门面、统一描述符与只读 IPC，事件总线扩展到会话与工具审批（[T30](status/T30.md)）；[T31](status/T31.md) 补齐统一插件安装/卸载、统一权限/风险模型、MCP/Computer Use 事件与 Phase 2 通用 Agent Runtime/Evaluator 最小闭环；[T32](status/T32.md) 接入本地工具执行器、任务持久化/恢复与 Hermes ACP 适配器。
+
 ## v0.1 后续开发进展
 
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。

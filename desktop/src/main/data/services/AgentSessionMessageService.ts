@@ -187,6 +187,16 @@ import { isAssistantActivityTransition, isConversationActivityRole } from './uti
 import { type SearchFetchContext, searchWithCursor } from './utils/ftsSearch'
 import { asNumericKey, decodeListCursor, encodeCursor, keysetOrdering } from './utils/keysetCursor'
 
+export interface SessionMessageSavedEvent {
+  readonly sessionId: string
+  readonly messageId: string
+  readonly role: string
+}
+
+const _onSessionMessageSaved = new Emitter<SessionMessageSavedEvent>()
+/** Fired after a message is committed outside an explicit tx. Upper layers bridge this to Core. */
+export const onSessionMessageSaved = _onSessionMessageSaved.event
+
 export type ExpectedAgent = string | { id: string; updatedAt: string; model: string | null; type: string }
 
 type MessageWriteReferences = Pick<AgentSessionMessageRow, 'sessionId' | 'parentId' | 'modelId' | 'contextId'>
@@ -3935,6 +3945,7 @@ export class AgentSessionMessageService {
     const result = application.get('DbService').withWriteTx(persist)
     if (result.supersededContexts?.length) agentSessionContextService.notifyReclaimable(result.supersededContexts)
     if (!params.stageFollowup) this.publishSavedMessage(params.sessionId, result, publishDataChange)
+    _onSessionMessageSaved.fire({ sessionId: result.entity.sessionId, messageId: result.entity.id, role: result.entity.role })
     return result.entity
   }
 

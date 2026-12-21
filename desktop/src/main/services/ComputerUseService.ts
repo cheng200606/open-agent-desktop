@@ -13,6 +13,7 @@ import {
   type ObserveInput,
   type PermissionStatus
 } from '@cherrystudio/computer-use'
+import { emitToolCalled, emitToolCompleted, emitToolFailed } from '@main/ai/core'
 import { loggerService } from '@logger'
 import { BaseService, Emitter, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { computerUseAppIconSchema, type ComputerUseControl, type ControlStatus } from '@shared/ipc/schemas/computerUse'
@@ -368,23 +369,71 @@ export class ComputerUseService extends BaseService {
   async act(context: ComputerUseTask, action: Action, signal?: AbortSignal) {
     const task = this.getTask(context)
     const control = this.getApp(task, action.appSessionId)
-    await this.approveApp(task, control.app, signal)
-    const client = await this.getClient(task)
-    return this.dispatch(task, action.appSessionId, this.signal(task, signal), (current) =>
-      client.act({ ...action, allowGlobalInput: this.allowsGlobalInput() }, { signal: current })
-    )
+    try {
+      emitToolCalled({ toolName: `computer_use:${action.type}`, source: 'computer-use' })
+    } catch {
+      // Event observers must never break Computer Use.
+    }
+    try {
+      await this.approveApp(task, control.app, signal)
+      const client = await this.getClient(task)
+      const result = await this.dispatch(task, action.appSessionId, this.signal(task, signal), (current) =>
+        client.act({ ...action, allowGlobalInput: this.allowsGlobalInput() }, { signal: current })
+      )
+      try {
+        emitToolCompleted({ toolName: `computer_use:${action.type}`, source: 'computer-use' })
+      } catch {
+        // Event observers must never break Computer Use.
+      }
+      return result
+    } catch (error) {
+      try {
+        emitToolFailed({
+          toolName: `computer_use:${action.type}`,
+          source: 'computer-use',
+          error: error instanceof Error ? error.message : String(error)
+        })
+      } catch {
+        // Event observers must never break Computer Use.
+      }
+      throw error
+    }
   }
 
   async perform(context: ComputerUseTask, action: Action, signal?: AbortSignal) {
     const task = this.getTask(context)
     const control = this.getApp(task, action.appSessionId)
-    await this.approveApp(task, control.app, signal)
-    const client = await this.getClient(task)
-    return this.dispatch(task, action.appSessionId, this.signal(task, signal), (current) => {
-      const options = { signal: current, ...(task.windows && { includeDelivery: true }) }
-      const input = { ...action, allowGlobalInput: this.allowsGlobalInput() }
-      return client.perform(input, options)
-    })
+    try {
+      emitToolCalled({ toolName: `computer_use:${action.type}`, source: 'computer-use' })
+    } catch {
+      // Event observers must never break Computer Use.
+    }
+    try {
+      await this.approveApp(task, control.app, signal)
+      const client = await this.getClient(task)
+      const result = await this.dispatch(task, action.appSessionId, this.signal(task, signal), (current) => {
+        const options = { signal: current, ...(task.windows && { includeDelivery: true }) }
+        const input = { ...action, allowGlobalInput: this.allowsGlobalInput() }
+        return client.perform(input, options)
+      })
+      try {
+        emitToolCompleted({ toolName: `computer_use:${action.type}`, source: 'computer-use' })
+      } catch {
+        // Event observers must never break Computer Use.
+      }
+      return result
+    } catch (error) {
+      try {
+        emitToolFailed({
+          toolName: `computer_use:${action.type}`,
+          source: 'computer-use',
+          error: error instanceof Error ? error.message : String(error)
+        })
+      } catch {
+        // Event observers must never break Computer Use.
+      }
+      throw error
+    }
   }
 
   getControls(): ComputerUseControl[] {

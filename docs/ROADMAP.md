@@ -70,7 +70,9 @@ Infrastructure Event Bus / DI / Persistence / Permission / Logging / Config / Se
 **状态：完成**（2026-12-21，现场代码 + 本轮实跑基线）。  
 交付：`docs/phase0/01–06` 与 `docs/ROADMAP.md`；既有文档已链接。
 
-### Phase 1：架构统一（P0，下一步优先）
+### Phase 1：架构统一（P0，进行中）
+
+**进展（2026-12-21 T29/T30/T31）**：已实现最小可用的 OpenAgent Core 契约层、任务/插件接入、Cherry 能力只读聚合与只读 IPC（[T29](../handoff/status/T29.md)）；已完成插件双轨统一门面与统一描述符/能力投影/只读 IPC，插件生命周期事件跨 Cherry/OpenAgent 统一，事件总线扩展到会话创建/消息保存/工具审批（[T30](../handoff/status/T30.md)）。（[T31](../handoff/status/T31.md) 继续补齐统一插件安装/卸载路由、统一权限/风险模型、MCP/Computer Use 事件，并完成 Phase 2 的通用 Agent Task 状态机、最小 AgentRuntime 与 AgentEvaluator 固定套件。）剩余：插件物理存储合并、事务后事件、其余工具/记忆事件、真实模型/工具接入 AgentRuntime、更多 Evaluator 指标与真实环境验证。
 
 **目标**：核心模块通过统一接口交互，消除重复基础设施，为 Agent Runtime 与扩展生态奠基。
 
@@ -84,7 +86,9 @@ Infrastructure Event Bus / DI / Persistence / Permission / Logging / Config / Se
 
 **验收**：核心模块通过 `OpenAgent Core` 接口交互；不存在同一能力的并行基础设施（插件/任务/事件至少各收敛为一套）；旧有 `task_workbench.*` IPC 与任务契约不破坏；聚焦测试/typecheck/lint/build 通过；新增接口有单测。
 
-### Phase 2：核心 Agent 能力融合（P0）
+### Phase 2：核心 Agent 能力融合（P0，进行中）
+
+**进展（2026-12-21 T31 最小闭环）**：已新增通用 Agent Task 状态机、可注入 AgentRuntime（Planner/Executor/Reflector/Retry）、Core 事件桥和 AgentEvaluator 固定套件（详见 [handoff/status/T31.md](../handoff/status/T31.md)）；[T32](../handoff/status/T32.md) 已将 AgentRuntime 接入本地 Core 工具执行器、加入 `AgentTaskStore` 持久化/中断恢复与可选 Hermes ACP Planner/Executor；真实模型/真实 WSL Hermes 闭环、Memory/TaskManager 完整持久化仍待后续。
 
 **目标**：独立完成多步骤任务，支持工具调用、失败恢复、任务暂停/恢复，形成可测试的 Agent Runtime 组件（禁止单体大函数）。
 

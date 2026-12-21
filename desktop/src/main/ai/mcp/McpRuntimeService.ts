@@ -31,6 +31,7 @@ import * as z from 'zod'
 import { application } from '@application'
 import { mcpServerService, type PluginMcpChanges } from '@data/services/McpServerService'
 import { loggerService } from '@logger'
+import { emitToolCalled, emitToolCompleted, emitToolFailed } from '@main/ai/core'
 import { logAiFailure } from '@main/ai/errorReporting'
 import { createBuiltinMcpEndpoint, resolveBuiltinExternalMcpServer } from '@main/ai/mcp/servers/factory'
 import { TraceMethod, withSpanFunc } from '@main/ai/observability'
@@ -1129,6 +1130,11 @@ export class McpRuntimeService extends BaseService {
   ): Promise<McpCallToolOrTaskResult> {
     const toolCallId = callId || uuidv4()
     const registrationKey = toolCallKey(toolCallId, scope)
+    try {
+      emitToolCalled({ toolName: `${server.id}:${name}`, source: 'mcp' })
+    } catch {
+      // Event observers must never break MCP tool invocation.
+    }
     const controller = new AbortController()
     const effectiveSignal = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal
     const activeCall = { serverId: server.id, controller }
@@ -1203,19 +1209,37 @@ export class McpRuntimeService extends BaseService {
 
         if (mode === 'task') {
           const outcome = await connection.callToolOrTask(name, normalizedArgs, callOptions)
-          if (outcome.kind === 'task') return outcome
-          return {
-            kind: 'complete',
-            result: await this.finalizeToolResult(server, name, toolCallId, outcome.result, appResourceUri, onAppResult)
+          if (outcome.kind === 'task') {
+            try {
+              emitToolCompleted({ toolName: `${server.id}:${name}`, source: 'mcp' })
+            } catch {
+              // Event observers must never change the tool result.
+            }
+            return outcome
           }
+          const result = await this.finalizeToolResult(server, name, toolCallId, outcome.result, appResourceUri, onAppResult)
+          try {
+            emitToolCompleted({ toolName: `${server.id}:${name}`, source: 'mcp' })
+          } catch {
+            // Event observers must never change the tool result.
+          }
+          return { kind: 'complete', result }
         }
 
         const response = await connection.callTool(name, normalizedArgs, callOptions)
-        return {
-          kind: 'complete',
-          result: await this.finalizeToolResult(server, name, toolCallId, response, appResourceUri, onAppResult)
+        const result = await this.finalizeToolResult(server, name, toolCallId, response, appResourceUri, onAppResult)
+        try {
+          emitToolCompleted({ toolName: `${server.id}:${name}`, source: 'mcp' })
+        } catch {
+          // Event observers must never change the tool result.
         }
+        return { kind: 'complete', result }
       } catch (error) {
+        try {
+          emitToolFailed({ toolName: `${server.id}:${name}`, source: 'mcp', error: error instanceof Error ? error.message : String(error) })
+        } catch {
+          // Event observers must never break failure handling.
+        }
         this.logFailure(server, 'mcp.tools.call', error, effectiveSignal)
         this.recordAuthorizationChallenge(server, error)
         throw error

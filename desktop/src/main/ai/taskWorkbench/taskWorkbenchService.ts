@@ -105,6 +105,8 @@ export interface TaskWorkbenchOptions {
   readonly prepareTemplate?: (directory: string, prompt: string) => (() => void) | undefined
   /** Optional post-success hook (e.g. local plugin workflow triggers). Errors are ignored. */
   readonly onTaskSucceeded?: (task: TaskRecord) => void | Promise<void>
+  /** Optional observer for every persisted task event (e.g. OpenAgent Core event bridge). */
+  readonly onTaskEvent?: (event: TaskEvent) => void
   /** Test seam for cleanup failures; production uses the bounded native implementation. */
   readonly cleanupWorkspace?: (staging: StagingWorkspace) => void
 }
@@ -207,6 +209,7 @@ export class TaskWorkbenchOrchestrator {
   private readonly staging = new Map<string, StagingWorkspace>()
   private readonly executions = new Map<string, AbortController>()
   private readonly usedApprovalIds = new Set<string>()
+  private readonly onTaskEvent?: (event: TaskEvent) => void
 
   constructor(options: TaskWorkbenchOptions) {
     this.store = options.store
@@ -222,6 +225,7 @@ export class TaskWorkbenchOrchestrator {
     this.targetRootForTask = options.targetRootForTask
     this.prepareTemplate = options.prepareTemplate
     this.onTaskSucceeded = options.onTaskSucceeded
+    this.onTaskEvent = options.onTaskEvent
   }
 
   /** True while a task is executing or waiting for an approval decision in this process. */
@@ -236,6 +240,13 @@ export class TaskWorkbenchOrchestrator {
     const result = this.store.appendEvent(event)
     if (result.status === 'gap') {
       throw new TaskWorkbenchError('invalid_request', `Event gap for task ${taskId} from seq ${result.missingFrom}`)
+    }
+    if (result.status === 'applied' || result.status === 'duplicate') {
+      try {
+        this.onTaskEvent?.(event)
+      } catch {
+        // Observers must never alter persisted task state.
+      }
     }
     return result.task
   }
