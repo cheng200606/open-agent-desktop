@@ -80,6 +80,38 @@ describe('AgentTaskRecoveryPanel', () => {
     )
   })
 
+  it('runs the evaluator and displays the 8-metric report', async () => {
+    mocks.request.mockImplementation(async (route: string) => {
+      if (route === 'agent_task.list') return []
+      if (route === 'agent_task.evaluate') {
+        return {
+          total: 4,
+          passed: 3,
+          failed: 1,
+          metrics: {
+            taskSuccessRate: 0.75,
+            averageAttempts: 1.25,
+            recoveryRate: 1,
+            latencyMs: 20,
+            toolAccuracy: 0.9,
+            planningQuality: 0.8,
+            memoryAccuracy: 0.7,
+            executionCost: 5,
+            safetyViolations: 0
+          },
+          cases: []
+        }
+      }
+      throw new Error(`Unexpected route: ${route}`)
+    })
+    render(<AgentTaskRecoveryPanel />)
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith('agent_task.list'))
+    fireEvent.click(screen.getByTestId('agent-task-evaluate'))
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith('agent_task.evaluate'))
+    await waitFor(() => expect(screen.getByTestId('agent-eval-summary').textContent).toContain('3/4 通过'))
+    expect(screen.getByTestId('agent-eval-metrics').textContent).toContain('工具准确率 90%')
+  })
+
   it('can start a task with the model gateway backend', async () => {
     mocks.request.mockImplementation(async (route: string) => {
       if (route === 'agent_task.list') return []
@@ -91,9 +123,32 @@ describe('AgentTaskRecoveryPanel', () => {
     fireEvent.click(screen.getByTestId('agent-task-new'))
     fireEvent.change(screen.getByTestId('agent-task-goal'), { target: { value: '模型任务' } })
     fireEvent.change(screen.getByTestId('agent-task-backend'), { target: { value: 'model' } })
+    fireEvent.change(screen.getByTestId('agent-task-model'), { target: { value: 'test-model' } })
+    fireEvent.change(screen.getByTestId('agent-task-apikey'), { target: { value: 'test-key' } })
     fireEvent.click(screen.getByTestId('agent-task-submit'))
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith('agent_task.start', { goal: '模型任务', backend: 'model' })
+      expect(mocks.request).toHaveBeenCalledWith('agent_task.start', {
+        goal: '模型任务',
+        backend: 'model',
+        gatewayUrl: 'http://127.0.0.1:8787/v1',
+        model: 'test-model',
+        apiKey: 'test-key'
+      })
     )
+  })
+
+  it('shows a stop button for a running task and calls cancel IPC', async () => {
+    const runningTask = { ...pausedTask, state: 'RUNNING' as const }
+    mocks.request.mockImplementation(async (route: string) => {
+      if (route === 'agent_task.list') return [runningTask]
+      if (route === 'agent_task.cancel') return { task: { ...runningTask, state: 'CANCELLED' }, events: [] }
+      if (route === 'agent_task.get') return { task: runningTask, events: [] }
+      throw new Error(`Unexpected route: ${route}`)
+    })
+    render(<AgentTaskRecoveryPanel />)
+    await waitFor(() => expect(screen.getByTestId('agent-task-cancel')).toBeTruthy())
+    expect(screen.queryByTestId('agent-task-resume')).toBeNull()
+    fireEvent.click(screen.getByTestId('agent-task-cancel'))
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith('agent_task.cancel', { taskId: 'task-paused-1' }))
   })
 })

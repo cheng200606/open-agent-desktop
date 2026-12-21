@@ -160,8 +160,8 @@ describe('DesktopAgentTaskService.start', () => {
       JSON.stringify({ choices: [{ message: { content: 'final conclusion' } }] })
     ]
     let index = 0
-    globalThis.fetch = (async () =>
-      new Response(responses[Math.min(index++, responses.length - 1)], { status: 200 })) as typeof fetch
+    globalThis.fetch = async () =>
+      new Response(responses[Math.min(index++, responses.length - 1)], { status: 200 })
     try {
       const task = await service.start({
         goal: 'model start',
@@ -191,5 +191,67 @@ describe('agentTaskHandlers', () => {
     const view = await agentTaskHandlers['agent_task.get']({ taskId: 'definitely-missing-id' }, { senderId: null })
     expect(view.task).toBeNull()
     expect(view.events).toEqual([])
+  })
+})
+
+describe('AgentTaskService cancellation and locking', () => {
+  it('cancels a running task via signal and transitions it to CANCELLED', async () => {
+    const dir = tempDir()
+    const store = new AgentTaskStore({ baseDir: dir })
+    store.create({
+      id: 'task-cancel-me',
+      goal: 'long running',
+      state: 'PAUSED',
+      attempt: 0,
+      maxAttempts: 2,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z'
+    })
+    const service = new DesktopAgentTaskService({ baseDir: dir })
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const first = service.resume('task-cancel-me', {
+      executor: async () => {
+        await gate
+        return { ok: true }
+      }
+    })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(service.isRunning('task-cancel-me')).toBe(true)
+    service.cancel('task-cancel-me')
+    release?.()
+    const task = await first
+    expect(task.state).toBe('CANCELLED')
+    expect(service.isRunning('task-cancel-me')).toBe(false)
+  })
+
+  it('rejects a concurrent resume of the same task', async () => {
+    const dir = tempDir()
+    const store = new AgentTaskStore({ baseDir: dir })
+    store.create({
+      id: 'task-concurrent',
+      goal: 'concurrent',
+      state: 'PAUSED',
+      attempt: 0,
+      maxAttempts: 2,
+      createdAt: '2026-12-21T00:00:00.000Z',
+      updatedAt: '2026-12-21T00:00:00.000Z'
+    })
+    const service = new DesktopAgentTaskService({ baseDir: dir })
+    let release: (() => void) | undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const first = service.resume('task-concurrent', {
+      executor: async () => {
+        await gate
+        return { ok: true }
+      }
+    })
+    await expect(service.resume('task-concurrent')).rejects.toThrow(/already running/i)
+    release?.()
+    await first
   })
 })

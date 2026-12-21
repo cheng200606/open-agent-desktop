@@ -161,7 +161,43 @@ describe('createOpenAiCompatibleChat', () => {
     expect(() => createOpenAiCompatibleChat({ baseUrl: 'not a url', model: 'm' })).toThrow(/invalid/i)
     expect(() => createOpenAiCompatibleChat({ baseUrl: 'file:///etc/passwd', model: 'm' })).toThrow(/http/i)
     const failingFetch: typeof fetch = async () => new Response('secret body from upstream', { status: 500 })
-    const chat = createOpenAiCompatibleChat({ baseUrl: 'http://127.0.0.1:8787/v1', model: 'm', fetchImpl: failingFetch })
+    const chat = createOpenAiCompatibleChat({
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      model: 'm',
+      fetchImpl: failingFetch,
+      maxRetries: 0
+    })
     await expect(chat([{ role: 'user', content: 'x' }])).rejects.toThrow('Model gateway HTTP 500')
+  })
+
+  it('never leaks a raw response body when the gateway returns malformed JSON', async () => {
+    const badFetch: typeof fetch = async () => new Response('secret-echo-body-12345', { status: 200 })
+    const chat = createOpenAiCompatibleChat({
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      model: 'm',
+      fetchImpl: badFetch,
+      maxRetries: 0
+    })
+    await expect(chat([{ role: 'user', content: 'x' }])).rejects.toThrow('malformed response')
+    await expect(chat([{ role: 'user', content: 'x' }])).rejects.not.toThrow(/secret-echo-body/)
+  })
+
+  it('retries a transient 429 using retry-after and succeeds', async () => {
+    let attempts = 0
+    const flakyFetch: typeof fetch = async () => {
+      attempts += 1
+      if (attempts === 1) {
+        return new Response('rate limited', { status: 429, headers: { 'Retry-After': '0' } })
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' } }] }), { status: 200 })
+    }
+    const chat = createOpenAiCompatibleChat({
+      baseUrl: 'http://127.0.0.1:8787/v1',
+      model: 'm',
+      fetchImpl: flakyFetch,
+      maxRetries: 2
+    })
+    await expect(chat([{ role: 'user', content: 'x' }])).resolves.toBe('ok')
+    expect(attempts).toBe(2)
   })
 })

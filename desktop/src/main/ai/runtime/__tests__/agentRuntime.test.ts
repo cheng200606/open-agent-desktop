@@ -115,3 +115,20 @@ describe('AgentRuntime cancellation', () => {
     expect(steps).toEqual(['step-1'])
   })
 })
+
+describe('AgentRuntime reflector fault isolation', () => {
+  it('fails cleanly when the reflector itself throws instead of escaping run()', async () => {
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'flaky' }]),
+      executor: async () => ({ ok: false, summary: 'boom' }),
+      reflector: async () => {
+        throw new Error('gateway down')
+      },
+      maxAttempts: 3
+    })
+    const result = await runtime.run('reflector crash')
+    expect(result.succeeded).toBe(false)
+    expect(result.task.state).toBe('FAILED')
+    expect(result.task.lastError).toBe('boom')
+  })
+})

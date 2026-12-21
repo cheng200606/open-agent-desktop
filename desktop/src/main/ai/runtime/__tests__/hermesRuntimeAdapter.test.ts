@@ -41,6 +41,8 @@ describe('Hermes ACP runtime adapter', () => {
     expect(events).toHaveLength(1)
     expect(events[0]).toContain('summarize')
     expect(events[0]).toContain('agent-result.md')
+    // The Hermes draft is surfaced as the task result for review.
+    expect(result.task.result).toContain('done:')
   })
 
   it('reports failure when the bridge turn fails', async () => {

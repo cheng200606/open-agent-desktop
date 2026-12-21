@@ -50,7 +50,7 @@ export interface AgentRuntimeOptions {
   readonly generateTaskId?: () => string
   /** Optional cancellation signal; checked between plan/step boundaries. */
   readonly signal?: AbortSignal
-  readonly onEvent?: (event: AgentTaskEvent) => void
+  readonly onEvent?: (event: AgentTaskEvent, task?: AgentTaskRecord) => void
   readonly onTaskChange?: (task: AgentTaskRecord) => void
   /** Optional durable store; when provided every task update is persisted. */
   readonly store?: {
@@ -76,6 +76,7 @@ export class AgentRuntime {
   private readonly generateTaskId: () => string
   private readonly maxAttempts: number
   private currentTaskId: string | undefined
+  private currentTask: AgentTaskRecord | undefined
 
   constructor(private readonly options: AgentRuntimeOptions) {
     this.now = options.now ?? (() => new Date().toISOString())
@@ -86,7 +87,7 @@ export class AgentRuntime {
   private emit(events: AgentTaskEvent[], event: AgentTaskEvent): void {
     events.push(event)
     try {
-      this.options.onEvent?.(event)
+      this.options.onEvent?.(event, this.currentTask)
     } catch {
       // Observers must never break runtime execution.
     }
@@ -98,6 +99,7 @@ export class AgentRuntime {
   }
 
   private notify(task: AgentTaskRecord): void {
+    this.currentTask = task
     try {
       this.options.onTaskChange?.(task)
     } catch {
@@ -117,6 +119,9 @@ export class AgentRuntime {
     message?: string
   ): AgentTaskRecord {
     const result = transitionAgentTask(task, next, this.now(), message)
+    // Keep the observer's task snapshot in sync with the transition before emitting,
+    // so observers reading task.state see the new state, not the previous one.
+    this.currentTask = result.record
     if (result.event) this.emit(events, result.event)
     return result.record
   }
@@ -177,6 +182,13 @@ export class AgentRuntime {
           const outcome = await this.options.executor({ task, plan, step, attempt: task.attempt })
           if (outcome.ok) {
             task = updateAgentStep(task, step.id, 'completed', this.now()).record
+            if (outcome.summary?.trim()) {
+              const summary = outcome.summary.trim()
+              task = {
+                ...task,
+                result: task.result ? `${task.result}\n\n${summary}` : summary
+              }
+            }
             this.notify(task)
             continue
           }
@@ -187,6 +199,12 @@ export class AgentRuntime {
         }
 
         if (!stepFailure) {
+          // A cancel that arrived during the last step must not be overwritten by COMPLETED.
+          if (this.options.signal?.aborted) {
+            task = this.transition(task, 'CANCELLED', events, 'cancelled by request')
+            this.notify(task)
+            return { task, events, succeeded: false, attempts: task.attempt }
+          }
           task = this.transition(task, 'COMPLETED', events)
           this.notify(task)
           return { task, events, succeeded: true, attempts: task.attempt + 1 }
@@ -204,9 +222,21 @@ export class AgentRuntime {
         attempt: task.attempt
       })
 
-      const reflected = this.options.reflector
-        ? await this.options.reflector({ task, attempt: task.attempt, error: lastError })
-        : { shouldRetry: canRetryAgent(task) }
+      let reflected: { readonly shouldRetry: boolean; readonly note?: string }
+      if (this.options.reflector) {
+        try {
+          reflected = await this.options.reflector({ task, attempt: task.attempt, error: lastError })
+        } catch (error) {
+          // A reflector failure (e.g. the same gateway outage that failed the step) must not
+          // escape run(): treat it as "do not retry" and preserve the original error.
+          reflected = {
+            shouldRetry: false,
+            note: `reflector failed: ${error instanceof Error ? error.message : String(error)}`
+          }
+        }
+      } else {
+        reflected = { shouldRetry: canRetryAgent(task) }
+      }
 
       if (!reflected.shouldRetry || !canRetryAgent(task)) {
         task = this.transition(task, 'FAILED', events, lastError)

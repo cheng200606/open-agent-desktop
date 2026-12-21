@@ -1,8 +1,9 @@
-import { Play, Plus, RotateCcw } from 'lucide-react'
+import { Play, Plus, RotateCcw, Square } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 
 import { Button } from '@cherrystudio/ui'
 import { ipcApi } from '@renderer/ipc'
+import type { AgentEvaluationReport } from '@shared/ai/runtime/agentEvaluator'
 import type { AgentTaskView } from '@shared/ipc/schemas/agentTask'
 import type { AgentTaskRecoverySummary, AgentTaskStartInput } from '@shared/ipc/schemas/agentTask'
 
@@ -23,6 +24,16 @@ function isResumable(task: AgentTaskRecoverySummary): boolean {
   return task.state === 'PAUSED' || task.state === 'PENDING'
 }
 
+function isRunning(task: AgentTaskRecoverySummary): boolean {
+  return (
+    task.state === 'RUNNING' ||
+    task.state === 'PLANNING' ||
+    task.state === 'RETRYING' ||
+    task.state === 'WAITING_FOR_TOOL' ||
+    task.state === 'WAITING_FOR_APPROVAL'
+  )
+}
+
 /**
  * Lists durable generic Agent Tasks and lets the user explicitly resume paused tasks.
  * This is the recovery UI for the Phase 2 AgentRuntime (independent from the frozen
@@ -37,7 +48,13 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
   const [showComposer, setShowComposer] = useState(false)
   const [goal, setGoal] = useState('')
   const [backend, setBackend] = useState<AgentTaskStartInput['backend']>('local')
+  const [gatewayUrl, setGatewayUrl] = useState('http://127.0.0.1:8787/v1')
+  const [model, setModel] = useState('')
+  const [apiKey, setApiKey] = useState('')
   const [starting, setStarting] = useState(false)
+  const [cancellingId, setCancellingId] = useState<string | null>(null)
+  const [evaluating, setEvaluating] = useState(false)
+  const [evaluation, setEvaluation] = useState<AgentEvaluationReport | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -67,6 +84,21 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
     }
   }
 
+  const handleCancel = async (taskId: string) => {
+    if (cancellingId || disabled) return
+    setCancellingId(taskId)
+    setError(null)
+    try {
+      const view = await ipcApi.request('agent_task.cancel', { taskId })
+      setSelected(view)
+      await refresh()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setCancellingId(null)
+    }
+  }
+
   const handleInspect = async (taskId: string) => {
     setError(null)
     try {
@@ -76,14 +108,43 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
     }
   }
 
+  const handleEvaluate = async () => {
+    if (evaluating || disabled) return
+    setEvaluating(true)
+    setError(null)
+    try {
+      setEvaluation(await ipcApi.request('agent_task.evaluate'))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason))
+    } finally {
+      setEvaluating(false)
+    }
+  }
+
   const handleStart = async () => {
     if (starting || disabled || !goal.trim()) return
     setStarting(true)
     setError(null)
     try {
-      const view = await ipcApi.request('agent_task.start', { goal: goal.trim(), backend })
+      const input: {
+        goal: string
+        backend: AgentTaskStartInput['backend']
+        gatewayUrl?: string
+        model?: string
+        apiKey?: string
+      } = { goal: goal.trim(), backend }
+      if (backend === 'model') {
+        if (!gatewayUrl.trim() || !model.trim()) {
+          throw new Error('模型网关地址与模型名称不能为空')
+        }
+        input.gatewayUrl = gatewayUrl.trim()
+        input.model = model.trim()
+        if (apiKey.trim()) input.apiKey = apiKey.trim()
+      }
+      const view = await ipcApi.request('agent_task.start', input)
       setSelected(view)
       setGoal('')
+      setApiKey('')
       setShowComposer(false)
       await refresh()
     } catch (reason) {
@@ -115,6 +176,14 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
           data-testid="agent-task-new">
           <Plus className="size-3.5" />
           新任务
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={disabled || evaluating}
+          onClick={() => void handleEvaluate()}
+          data-testid="agent-task-evaluate">
+          {evaluating ? '评估中…' : '评测'}
         </Button>
         <label className="ml-auto inline-flex items-center gap-1 text-xs text-muted-foreground" title="通过已配置的 WSL Hermes 执行恢复任务（需要隔离检查通过）">
           <input
@@ -164,6 +233,38 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
               {starting ? '执行中…' : '发送任务'}
             </Button>
           </div>
+          {backend === 'model' && (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="agent-task-model-fields">
+              <input
+                aria-label="模型网关地址"
+                data-testid="agent-task-gateway"
+                className="min-w-0 flex-1 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+                placeholder="http://127.0.0.1:8787/v1"
+                value={gatewayUrl}
+                disabled={disabled || starting}
+                onChange={(event) => setGatewayUrl(event.target.value)}
+              />
+              <input
+                aria-label="模型名称"
+                data-testid="agent-task-model"
+                className="w-32 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+                placeholder="模型名称"
+                value={model}
+                disabled={disabled || starting}
+                onChange={(event) => setModel(event.target.value)}
+              />
+              <input
+                aria-label="API Key（可选）"
+                data-testid="agent-task-apikey"
+                type="password"
+                className="w-32 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground"
+                placeholder="API Key（可选）"
+                value={apiKey}
+                disabled={disabled || starting}
+                onChange={(event) => setApiKey(event.target.value)}
+              />
+            </div>
+          )}
         </div>
       )}
       {tasks.length > 0 && (
@@ -190,6 +291,17 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
                 data-testid="agent-task-inspect">
                 详情
               </Button>
+              {isRunning(task) && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled || cancellingId !== null}
+                  onClick={() => void handleCancel(task.id)}
+                  data-testid="agent-task-cancel">
+                  <Square className="size-3.5" />
+                  {cancellingId === task.id ? '停止中…' : '停止'}
+                </Button>
+              )}
               {isResumable(task) && (
                 <Button
                   variant="outline"
@@ -217,6 +329,13 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
             <span className="shrink-0 text-muted-foreground">{selected.task.state}</span>
           </div>
           {selected.task.lastError && <span className="text-error">{selected.task.lastError}</span>}
+          {selected.task.result && (
+            <pre
+              className="max-h-24 overflow-auto whitespace-pre-wrap break-words rounded-md bg-background p-1.5 font-mono text-[11px]"
+              data-testid="agent-task-result">
+              {selected.task.result}
+            </pre>
+          )}
           {selected.task.plan?.steps.map((step) => (
             <div key={step.id} className="flex items-center gap-2 text-muted-foreground">
               <span className="w-14 shrink-0">{step.status}</span>
@@ -229,6 +348,26 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
           {selected.events.length > 0 && (
             <span className="text-muted-foreground">最近事件：{selected.events.at(-1)?.type}</span>
           )}
+        </div>
+      )}
+      {evaluation && (
+        <div className="rounded-md border border-border-subtle bg-muted/40 px-2 py-1.5 text-xs" data-testid="agent-task-evaluation">
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-medium">Agent 评测报告</span>
+            <span className="text-muted-foreground" data-testid="agent-eval-summary">
+              {evaluation.passed}/{evaluation.total} 通过
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 text-muted-foreground" data-testid="agent-eval-metrics">
+            <span>任务成功率 {(evaluation.metrics.taskSuccessRate * 100).toFixed(0)}%</span>
+            <span>恢复率 {(evaluation.metrics.recoveryRate * 100).toFixed(0)}%</span>
+            <span>工具准确率 {(evaluation.metrics.toolAccuracy * 100).toFixed(0)}%</span>
+            <span>规划质量 {(evaluation.metrics.planningQuality * 100).toFixed(0)}%</span>
+            <span>记忆准确率 {(evaluation.metrics.memoryAccuracy * 100).toFixed(0)}%</span>
+            <span>执行成本 {evaluation.metrics.executionCost}</span>
+            <span>延迟 {evaluation.metrics.latencyMs}ms</span>
+            <span>安全违规 {evaluation.metrics.safetyViolations}</span>
+          </div>
         </div>
       )}
     </section>

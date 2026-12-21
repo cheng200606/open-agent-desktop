@@ -58,6 +58,10 @@ export interface AgentTaskService {
     override?: AgentTaskExecutorOverride,
     options?: AgentTaskResumeOptions
   ): Promise<AgentTaskRecord>
+  /** Requests cooperative cancellation of a running task. */
+  cancel(taskId: string): AgentTaskRecord | null
+  /** Whether a task is currently executing in this process. */
+  isRunning(taskId: string): boolean
 }
 
 function summarize(task: AgentTaskRecord): AgentTaskRecoverySummary {
@@ -71,7 +75,8 @@ function summarize(task: AgentTaskRecord): AgentTaskRecoverySummary {
     updatedAt: task.updatedAt,
     ...(task.lastError ? { lastError: task.lastError } : {}),
     stepCount: steps.length,
-    completedStepCount: steps.filter((step) => step.status === 'completed').length
+    completedStepCount: steps.filter((step) => step.status === 'completed').length,
+    hasResult: Boolean(task.result?.trim())
   }
 }
 
@@ -96,10 +101,38 @@ export class DesktopAgentTaskService implements AgentTaskService {
   readonly store: AgentTaskStore
   private recovered = false
   private readonly baseDir: string
+  /** One controller per in-flight task; serves as both cancel handle and execution lock. */
+  private readonly running = new Map<string, AbortController>()
 
   constructor(options: { readonly baseDir?: string } = {}) {
     this.baseDir = options.baseDir ?? path.join(application.getPath('app.userdata'), 'AgentRuntime', 'tasks')
     this.store = new AgentTaskStore({ baseDir: this.baseDir })
+  }
+
+  isRunning(taskId: string): boolean {
+    return this.running.has(taskId)
+  }
+
+  /**
+   * Cooperative cancellation: aborts the runtime's signal (checked between plan/steps)
+   * and the underlying model/ACP call. The runtime still owns the final state transition.
+   */
+  cancel(taskId: string): AgentTaskRecord | null {
+    const controller = this.running.get(taskId)
+    if (controller) controller.abort()
+    return this.store.get(taskId) ?? null
+  }
+
+  /** Reserves a task for execution; throws if it is already running in this process. */
+  private beginRun(taskId: string): AbortController {
+    if (this.running.has(taskId)) throw new Error(`Agent task ${taskId} is already running`)
+    const controller = new AbortController()
+    this.running.set(taskId, controller)
+    return controller
+  }
+
+  private endRun(taskId: string, controller: AbortController): void {
+    if (this.running.get(taskId) === controller) this.running.delete(taskId)
   }
 
   recoverInterrupted(): AgentTaskRecord[] {
@@ -210,16 +243,22 @@ export class DesktopAgentTaskService implements AgentTaskService {
       executor = createCoreToolExecutor()
     }
 
+    const controller = this.beginRun(task.id)
     const runtime = new AgentRuntime({
       planner,
       executor,
       ...(reflector ? { reflector } : {}),
       maxAttempts: task.maxAttempts,
+      signal: controller.signal,
       store: this.store,
-      onEvent: createCoreAgentEventObserver()
+      onEvent: createCoreAgentEventObserver({ taskId: task.id })
     })
-    const result = await runtime.run(goal, task)
-    return result.task
+    try {
+      const result = await runtime.run(goal, task)
+      return result.task
+    } finally {
+      this.endRun(task.id, controller)
+    }
   }
 
   async resume(
@@ -237,16 +276,22 @@ export class DesktopAgentTaskService implements AgentTaskService {
       throw new Error(`Agent task ${taskId} cannot be resumed from state ${existing.state}`)
     }
 
+    const controller = this.beginRun(taskId)
     const { planner, executor } = await this.resolvePlan(existing, override, options)
     const runtime = new AgentRuntime({
       planner,
       executor,
       maxAttempts: override.maxAttempts ?? existing.maxAttempts,
+      signal: controller.signal,
       store: this.store,
-      onEvent: createCoreAgentEventObserver()
+      onEvent: createCoreAgentEventObserver({ taskId })
     })
-    const result = await runtime.run(existing.goal, existing)
-    return result.task
+    try {
+      const result = await runtime.run(existing.goal, existing)
+      return result.task
+    } finally {
+      this.endRun(taskId, controller)
+    }
   }
 }
 

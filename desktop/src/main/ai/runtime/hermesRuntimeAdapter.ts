@@ -129,7 +129,16 @@ export function createHermesExecutor(options: HermesRuntimeAdapterOptions): Agen
     if (!outcome.ok) {
       return { ok: false, summary: outcome.summary ?? `Hermes turn failed for ${step.title}` }
     }
-    return { ok: true, summary: outcome.summary ?? `Hermes completed ${step.title}` }
+    // The draft is the deliverable Hermes wrote into the sandboxed workspace; surface it
+    // in the step summary so the result is observable (it is already validated by the
+    // file workbench's separate commit gate; generic AgentRuntime does not commit files).
+    const draft = outcome.draft?.trim()
+    return {
+      ok: true,
+      summary: draft
+        ? draft
+        : outcome.summary ?? `Hermes completed ${step.title}`
+    }
   }
 }
 

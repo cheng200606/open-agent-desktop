@@ -24,10 +24,38 @@ export interface OpenAiCompatibleChatOptions {
   readonly fetchImpl?: typeof fetch
   readonly temperature?: number
   readonly timeoutMs?: number
+  /** Number of retries for transient gateway failures (429 / 5xx). Default 2. */
+  readonly maxRetries?: number
 }
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '')
+}
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(new Error('Model request cancelled'))
+    }
+    if (signal.aborted) onAbort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function backoffMs(status: number | undefined, retryAfter: string | null, attempt: number): number {
+  if (retryAfter) {
+    const seconds = Number(retryAfter)
+    if (Number.isFinite(seconds) && seconds >= 0) return Math.min(seconds * 1000, 30_000)
+    const when = Date.parse(retryAfter)
+    if (Number.isFinite(when)) return Math.min(Math.max(0, when - Date.now()), 30_000)
+  }
+  if (status === 429) return Math.min(1000 * 2 ** attempt, 30_000)
+  return Math.min(500 * 2 ** attempt, 10_000)
 }
 
 function extractChatContent(payload: unknown): string {
@@ -60,30 +88,56 @@ export function createOpenAiCompatibleChat(options: OpenAiCompatibleChatOptions)
   const url = `${trimTrailingSlash(options.baseUrl)}/chat/completions`
   const fetchImpl = options.fetchImpl ?? fetch
   const timeoutMs = options.timeoutMs ?? 120_000
+  const maxRetries = Math.max(0, options.maxRetries ?? 2)
 
   return async (messages, callOptions) => {
-    const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), timeoutMs)
-    const signal = callOptions?.signal ? AbortSignal.any([callOptions.signal, controller.signal]) : controller.signal
-    try {
-      const response = await fetchImpl(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {})
-        },
-        body: JSON.stringify({
-          model: options.model,
-          messages,
-          temperature: options.temperature ?? 0,
-          stream: false
-        }),
-        signal
-      })
-      if (!response.ok) throw new Error(`Model gateway HTTP ${response.status}`)
-      return extractChatContent(await response.json())
-    } finally {
-      clearTimeout(timer)
+    for (let attempt = 0; ; attempt++) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), timeoutMs)
+      const signal = callOptions?.signal ? AbortSignal.any([callOptions.signal, controller.signal]) : controller.signal
+      try {
+        const response = await fetchImpl(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(options.apiKey ? { Authorization: `Bearer ${options.apiKey}` } : {})
+          },
+          body: JSON.stringify({
+            model: options.model,
+            messages,
+            temperature: options.temperature ?? 0,
+            stream: false
+          }),
+          signal
+        })
+        if (!response.ok) {
+          const retryable = response.status === 429 || response.status >= 500
+          if (retryable && attempt < maxRetries) {
+            const wait = backoffMs(response.status, response.headers.get('retry-after'), attempt)
+            await delay(wait, signal)
+            continue
+          }
+          throw new Error(`Model gateway HTTP ${response.status}`)
+        }
+        // A JSON parse error from V8 embeds a snippet of the raw body, which may echo
+        // request data or secrets. Never let that snippet escape into task records/events.
+        let payload: unknown
+        try {
+          payload = await response.json()
+        } catch {
+          throw new Error('Model gateway returned a malformed response')
+        }
+        return extractChatContent(payload)
+      } catch (error) {
+        const retryableNetwork = error instanceof Error && /ECONNRESET|EPIPE|fetch failed/i.test(error.message)
+        if (retryableNetwork && attempt < maxRetries) {
+          await delay(backoffMs(undefined, null, attempt), signal)
+          continue
+        }
+        throw error
+      } finally {
+        clearTimeout(timer)
+      }
     }
   }
 }

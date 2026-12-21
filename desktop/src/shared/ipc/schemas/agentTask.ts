@@ -7,6 +7,7 @@
  */
 import * as z from 'zod'
 
+import type { AgentEvaluationReport } from '@shared/ai/runtime/agentEvaluator'
 import type { AgentTaskEvent, AgentTaskRecord } from '@shared/ai/runtime/agentTask'
 
 import { defineRoute } from '../define'
@@ -14,6 +15,8 @@ import { defineRoute } from '../define'
 export interface AgentTaskView {
   readonly task: AgentTaskRecord | null
   readonly events: readonly AgentTaskEvent[]
+  /** True while the task is actively executing in the main process. */
+  readonly running?: boolean
 }
 
 export interface AgentTaskRecoverySummary {
@@ -26,6 +29,7 @@ export interface AgentTaskRecoverySummary {
   readonly lastError?: string
   readonly stepCount: number
   readonly completedStepCount: number
+  readonly hasResult?: boolean
 }
 
 export interface AgentTaskStartInput {
@@ -70,5 +74,15 @@ export const agentTaskRequestSchemas = {
       })
       .strict(),
     output: z.custom<AgentTaskView>()
+  }),
+  /** Requests cooperative cancellation of a running task. Returns the current view. */
+  'agent_task.cancel': defineRoute({
+    input: z.object({ taskId: z.string().min(1) }).strict(),
+    output: z.custom<AgentTaskView>()
+  }),
+  /** Runs the fixed Agent Evaluator suite and returns the normalized 8-metric report. */
+  'agent_task.evaluate': defineRoute({
+    input: z.void(),
+    output: z.custom<AgentEvaluationReport>()
   })
 } as const

@@ -63,6 +63,8 @@ export interface AgentTaskRecord {
   readonly attempt: number
   readonly maxAttempts: number
   readonly lastError?: string
+  /** Concatenated summaries of successful steps; e.g. the Hermes deliverable draft. */
+  readonly result?: string
   readonly createdAt: string
   readonly updatedAt: string
 }

@@ -8,6 +8,8 @@ describe('default AgentRuntime evaluation', () => {
     expect(report.total).toBe(4)
     expect(report.failed).toBe(0)
     expect(report.passed).toBe(4)
-    expect(report.metrics.recoveryRate).toBe(0.5)
+    // Only the retry-recovery case retries and succeeds; recovery rate is 1.
+    // Deliberately unrecoverable failures are excluded from the denominator.
+    expect(report.metrics.recoveryRate).toBe(1)
   })
 })
