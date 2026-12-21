@@ -1,6 +1,6 @@
 # Open Agent Desktop 开发交接
 
-先读[九阶段进度与证据](PROGRESS-v0.2.md)、[产品共识](DECISIONS.md)、[验收用例](ACCEPTANCE.md)和[独立化审计](INDEPENDENCE.md)。T00–T22 的历史分工保留在[排期](BACKLOG.md)。真实任务仍依赖另装的 WSL Hermes，下一优先项是可复现的独立部署和 T25 长任务恢复。
+先读[九阶段进度与证据](PROGRESS-v0.2.md)、[产品共识](DECISIONS.md)、[验收用例](ACCEPTANCE.md)和[独立化审计](INDEPENDENCE.md)。T00–T22 的历史分工保留在[排期](BACKLOG.md)。长期总路线图见 [docs/ROADMAP.md](../docs/ROADMAP.md)，Phase 0 现场审计交付物见 [docs/phase0/](../docs/phase0/01-project-audit.md)。真实任务仍依赖另装的 WSL Hermes，下一优先项是可复现的独立部署和 T25 长任务恢复。
 
 ## 可直接用于新会话的任务说明
 

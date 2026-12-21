@@ -61,3 +61,7 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 2. T25 后续保留经确认的任务目标、限制、证据和工具副作用，压缩后连续重启两次，验证未复用审批和未重复写入。T26 再按任务分配独立租约、取消范围与资源上限，两个只读子任务中一个超时时不写半成品。
 3. T27 先评审接管和高风险操作，在本地测试页验证停止和外发单次审批。T28 核对 electron-builder.yml 的 appId、productName、协议、可执行文件、更新地址、签名与安装包资源，准备 AGPL 对应源码和第三方声明，再测全新安装、升级、卸载。
 4. 回退时关闭模板开关和项目记忆，停用插件或关闭开发者模式。CS_TASK_WORKBENCH=0 保留只读历史。保留原数据和提交记录，勿在旧版本自动重放未确认写入。此次没有提交、推送或发布。
+
+## Phase 0 全面审计（2026-12-21 本轮新增）
+
+按《OpenAgent 独立化与能力融合开发规划》完成 Phase 0 现场审计，交付物位于 [docs/phase0/](../docs/phase0/01-project-audit.md)（现状审计、架构分析、外部项目复用评估、功能差距、测试基线、风险清单），长期总路线图位于 [docs/ROADMAP.md](../docs/ROADMAP.md)。本轮在当前工作树实跑：主进程聚焦 142 passed / 11 skipped（11 files，含 taskWorkbench、plugins、taskAcpBridge）、渲染层 67 passed（6 files）、共享 9 passed、lint 0/0、三组 typecheck 退出 0、electron-vite build 成功；严格独立扫描仍命中 `wslHermesSandbox.ts`/`wslHermesTransport.ts`。未运行全量单测、真实 Electron/WSL/网关与 PowerShell 7 脚本（当前只有 pwsh 5.1）。审计确认 Cherry 基线已含 Computer Use、Browser、MCP、知识库、部分 Memory/Skills 与 DI/事件基础，后续优先统一接口与收编，禁止重复造轮子。未提交、推送或发布。

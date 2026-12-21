@@ -47,6 +47,8 @@
 - M4-1 自动化负责人。先做本地测试页填写、接管和停止，再做白名单 Windows 应用。任何真实外发均需单次明确授权。
 - M4-2 编排负责人。两个子任务只读分析不同输入，由主任务合并、验证和提交。注入一个超时，其他结果保留，不写半成品。
 
+**2026-12-21 Phase 0 审计**：按《OpenAgent 独立化与能力融合开发规划》完成现场审计与基线建立，交付物见 [docs/phase0/](../docs/phase0/01-project-audit.md)，长期总路线图见 [docs/ROADMAP.md](../docs/ROADMAP.md)。本轮实跑聚焦主进程 142 passed / 11 skipped、渲染 67 passed、共享 9 passed、lint 0/0、三组 typecheck 0、electron-vite build 成功；严格独立扫描仍命中 `wslHermesSandbox.ts`/`wslHermesTransport.ts`。未运行全量单测、真实 Electron/WSL/网关与 PowerShell 7 脚本（本机仅 pwsh 5.1）。审计确认 Cherry 基线已有 Computer Use、Browser、MCP、知识库、部分 Memory/Skills 与 DI/事件基础，后续 Phase 1 先统一接口与收编，不重复造轮子。未提交、推送或发布。
+
 ## v0.1 后续开发进展
 
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。

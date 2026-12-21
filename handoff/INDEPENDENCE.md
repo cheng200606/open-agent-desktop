@@ -27,7 +27,7 @@ pwsh -NoProfile -File ./scripts/Test-Independence.ps1 -RequireStandalone
 | Hermes | `desktop/src/main/ai/taskWorkbench/taskWorkbenchRuntime.ts` 在真实路径创建 WslHermesTaskTransport，回放另用 ReplayTaskTransport。wslHermesTransport.ts 使用本地 agent-runtime-hermes-acp 包和 bwrap 内的 python3 -m acp_adapter.entry | wslHermesSandbox.ts 要求 WSL 内 /opt/openagent/hermes-src、hermes-site、Python、bwrap，使用插件时还检查 MCP SDK。参考克隆的 LICENSE 为 MIT，未核对实际部署副本版本 |
 | DeepSeek Harness | 通用 `desktop/src/main/ai/runtime/acp/acpPresets.ts` 与 AcpConnection.ts 仍导入本地适配器，工作台沿用 T22 的 Hermes 单路径。参考克隆 LICENSE 为 MIT | 无需为文件任务启动 DSH。直接删除适配器会破坏通用入口，先核对所有消费者 |
 
-根索引的三个 gitlink 与本机各自 HEAD 一致，依次为 Cherry `ccf4f888`、Hermes `7911d196` 和 DSH `9e7a0955`。前两者已偏离 README 首验值和诊断脚本预期。保留历史基线，复测时记录实际执行器版本。发布前另查品牌、许可证文本、第三方声明、对应源码与交付方式。
+根索引的三个 gitlink 与本机各自 HEAD 一致，现场 HEAD 依次为 Cherry `3fdcd6dc`、Hermes `e2b8af9c` 和 DSH `9e7a0955`。前两者已偏离 README 首验值（Cherry `cf5e95e7`、Hermes `89d051ce`），旧文记录的 `ccf4f888`/`7911d196` 也已变化；保留历史基线，复测时记录实际执行器版本。发布前另查品牌、许可证文本、第三方声明、对应源码与交付方式。2026-12-21 Phase 0 现场审计的完整证据见 [docs/phase0/](../docs/phase0/01-project-audit.md) 与 [docs/ROADMAP.md](../docs/ROADMAP.md)；本轮在 Git Bash 用等价正则复现：默认扫描无 reference 路径命中，严格扫描仍命中 `wslHermesSandbox.ts`、`wslHermesTransport.ts`，独立运行结论未变。
 
 ## 构建和发布缺口
 
