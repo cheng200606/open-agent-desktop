@@ -47,6 +47,7 @@ import {
   resolveWorkspacePath,
   sha256File,
   stageWorkspace,
+  verifyOriginalsUnchanged,
   WorkspaceBoundaryError,
   type ExecutorIsolationCapabilities,
   type StagingWorkspace
@@ -98,6 +99,8 @@ export interface TaskWorkbenchOptions {
   readonly turnTimeoutMs?: number
   /** Resolves the persisted workspace root for a task during restart reconciliation. */
   readonly targetRootForTask?: (task: TaskRecord) => string | undefined
+  /** Optional post-success hook (e.g. local plugin workflow triggers). Errors are ignored. */
+  readonly onTaskSucceeded?: (task: TaskRecord) => void | Promise<void>
 }
 
 interface PendingBinding {
@@ -138,7 +141,8 @@ export function buildCorrectionPrompt(issues: readonly ValidationIssue[]): strin
     })
     .join('\n')
   return [
-    'The generated report.md failed independent validation. Fix every issue below and output the complete corrected report.',
+    'The generated report.md failed independent validation. Use the file write/edit tool to write the complete corrected report to report.md in the current working directory.',
+    'A prose reply is not enough: you must call the file tool so report.md exists on disk.',
     'Do not include completed items, checkbox markers, commentary, or extra lines.',
     list
   ].join('\n')
@@ -150,11 +154,20 @@ export function buildTaskPrompt(input: {
   outputName: string
 }): string {
   return [
-    input.userPrompt.trim(),
+    'Complete this file task using the file tools. You must create the output file on disk; a chat reply alone is not enough.',
     '',
-    `You are working in an isolated staging directory. Read only these input files: ${input.inputNames.join(', ')}.`,
-    `Write the result as ${input.outputName} with one line per unfinished checkbox item, formatted "<source file name>: <item text>".`,
-    'Keep source file order then original line order. Skip completed items ([x]). Do not add extra lines.'
+    `User request: ${input.userPrompt.trim()}`,
+    '',
+    'You are working in an isolated staging directory. Read only these input files: ' +
+      input.inputNames.map((name) => `inputs/${name}`).join(', ') +
+      '.',
+    'Use paths relative to the current working directory (for example "inputs/a.md" and "report.md"); never use "~".',
+    'Steps you must perform:',
+    `1. Read every input file with the file read tool.`,
+    `2. Call the file write/edit tool to create ${input.outputName} in the current working directory, with one line per unfinished checkbox item, formatted "<file name>: <item text>".`,
+    '3. Use only the file name (for example "a.md", not "inputs/a.md") as the source prefix.',
+    '4. Keep source file order then original line order. Skip completed items ([x]). Do not add extra lines, checkbox markers, or commentary.',
+    'Use file read/write tools only. Do not use a shell or modify the input files.'
   ].join('\n')
 }
 
@@ -169,6 +182,7 @@ export class TaskWorkbenchOrchestrator {
   private readonly generateId: () => string
   private readonly validator: typeof validateMarkdownReport
   private readonly targetRootForTask?: (task: TaskRecord) => string | undefined
+  private readonly onTaskSucceeded?: (task: TaskRecord) => void | Promise<void>
   private readonly pending = new Map<string, PendingBinding>()
   private readonly leases = new Map<string, TaskRuntimeLease>()
   private readonly staging = new Map<string, StagingWorkspace>()
@@ -186,6 +200,12 @@ export class TaskWorkbenchOrchestrator {
     this.generateId = options.generateId ?? (() => crypto.randomUUID())
     this.validator = options.validator ?? validateMarkdownReport
     this.targetRootForTask = options.targetRootForTask
+    this.onTaskSucceeded = options.onTaskSucceeded
+  }
+
+  /** True while a task is executing or waiting for an approval decision in this process. */
+  hasActiveWork(): boolean {
+    return this.leases.size > 0 || this.pending.size > 0 || this.staging.size > 0 || this.cancelled.size > 0
   }
 
   private append<K extends TaskEventType>(taskId: string, type: K, payload: TaskEventPayloads[K]): TaskRecord {
@@ -223,6 +243,7 @@ export class TaskWorkbenchOrchestrator {
     this.leases.delete(taskId)
     if (lease) await this.bridge.closeLease(lease)
     this.pending.delete(taskId)
+    this.store.clearApprovalContext(taskId)
     const staging = this.staging.get(taskId) ?? undefined
     this.staging.delete(taskId)
     if (staging) cleanupStagingWorkspace(staging)
@@ -345,7 +366,8 @@ export class TaskWorkbenchOrchestrator {
           cwd: staging.root,
           projectId: input.workspaceId,
           workspaceId: input.workspaceId,
-          configVersion: input.configVersion
+          configVersion: input.configVersion,
+          outputName
         })
       } catch (error) {
         const code = (error as { code?: TaskFailureCode }).code ?? 'runtime_unavailable'
@@ -431,6 +453,14 @@ export class TaskWorkbenchOrchestrator {
           return done
         }
 
+        // The model turn is finished; close the executor session before waiting for the
+        // user's decision so no Hermes process or sandbox stays alive while idle.
+        const finishedLease = this.leases.get(taskId)
+        if (finishedLease) {
+          this.leases.delete(taskId)
+          await this.bridge.closeLease(finishedLease)
+        }
+
         this.transition(taskId, 'awaitingApproval')
         const awaiting = this.store.getTask(taskId)!
         const normalized = draft
@@ -446,6 +476,12 @@ export class TaskWorkbenchOrchestrator {
           approvalId: `${taskId}-approval-${awaiting.revision}`
         })
         this.append(taskId, 'approval.requested', { approval })
+        this.store.saveApprovalContext(taskId, {
+          sourceRoot: staging.sourceDir,
+          targetRoot,
+          outputName,
+          stagingRoot: staging.root
+        })
         this.append(taskId, 'artifact.ready', {
           artifact: {
             name: outputName,
@@ -541,6 +577,13 @@ export class TaskWorkbenchOrchestrator {
         })
 
     await this.releaseResources(taskId)
+    if (outcome.ok && this.onTaskSucceeded) {
+      try {
+        await this.onTaskSucceeded(resultEvent)
+      } catch {
+        // Plugin hooks must never change the committed task result.
+      }
+    }
     return resultEvent
   }
 
@@ -580,8 +623,95 @@ export class TaskWorkbenchOrchestrator {
   }
 
   /**
+   * Revalidates a pending approval after a restart and issues a fresh revision/approval id.
+   * Inputs, candidate and target baseline are re-read from disk; the old approval can never
+   * be replayed because the task revision advances. Returns null when no durable context exists.
+   */
+  private revalidateAwaitingApproval(task: TaskRecord): TaskRecord | null {
+    const old = task.pendingApproval
+    const context = this.store.getApprovalContext(task.id)
+    if (!old || !context) return null
+
+    const originals = verifyOriginalsUnchanged({
+      sourceDir: context.sourceRoot,
+      inputs: old.sources.map((source) => ({
+        name: source.name,
+        sha256: source.sha256,
+        stagedPath: path.join(context.stagingRoot, 'inputs', source.name),
+        bytes: 0
+      }))
+    })
+    if (!originals.ok) {
+      throw Object.assign(new Error(`Source inputs changed on disk: ${originals.changed.join(', ')}`), {
+        failureCode: 'input_changed' as TaskFailureCode
+      })
+    }
+    if (hashContent(old.candidateContent) !== old.candidateHash) {
+      throw Object.assign(new Error('Persisted approval candidate no longer matches its hash'), {
+        failureCode: 'candidate_changed' as TaskFailureCode
+      })
+    }
+
+    let baseContent: string | null
+    try {
+      baseContent = this.readTargetBase(context.targetRoot, context.outputName)
+    } catch (error) {
+      throw Object.assign(new Error((error as Error).message), {
+        failureCode: 'target_changed' as TaskFailureCode
+      })
+    }
+
+    const revision = task.revision + 1
+    const approval = createApprovalRequest({
+      taskId: task.id,
+      revision,
+      targetPath: context.outputName,
+      candidateContent: old.candidateContent,
+      baseContent,
+      sources: old.sources,
+      approvalId: `${task.id}-approval-${revision}`
+    })
+    this.append(task.id, 'approval.requested', { approval, reason: 'restart_revalidation' })
+    if (!this.store.getTask(task.id)?.artifact) {
+      this.append(task.id, 'artifact.ready', {
+        artifact: {
+          name: context.outputName,
+          path: context.outputName,
+          sha256: approval.candidateHash,
+          bytes: Buffer.byteLength(old.candidateContent, 'utf8')
+        }
+      })
+    }
+    const staging: StagingWorkspace = {
+      root: context.stagingRoot,
+      inputsDir: path.join(context.stagingRoot, 'inputs'),
+      inputs: old.sources.map((source) => {
+        const stagedPath = path.join(context.stagingRoot, 'inputs', source.name)
+        let bytes = 0
+        try {
+          bytes = fs.statSync(stagedPath).size
+        } catch {
+          // staging files are only needed for cleanup at this point
+        }
+        return { name: source.name, stagedPath, sha256: source.sha256, bytes }
+      }),
+      sourceDir: context.sourceRoot
+    }
+    this.staging.set(task.id, staging)
+    this.pending.set(task.id, {
+      approval,
+      candidateContent: old.candidateContent,
+      sourceRoot: context.sourceRoot,
+      targetRoot: context.targetRoot,
+      staging
+    })
+    return this.store.getTask(task.id)!
+  }
+
+  /**
    * Restart reconciliation. Tasks left in `committing` are compared against disk and
-   * never auto-rewritten; active tasks are marked interrupted.
+   * never auto-rewritten; pending approvals are revalidated and re-issued with a fresh
+   * revision; other active tasks are marked interrupted.
    */
   async reconcileAfterRestart(input: ReconcileInput): Promise<TaskRecord[]> {
     const results: TaskRecord[] = []
@@ -589,6 +719,23 @@ export class TaskWorkbenchOrchestrator {
       if (isTerminalTaskState(task.state)) {
         results.push(task)
         continue
+      }
+      if (task.state === 'awaitingApproval') {
+        try {
+          const revalidated = this.revalidateAwaitingApproval(task)
+          if (revalidated) {
+            results.push(revalidated)
+            continue
+          }
+        } catch (error) {
+          const code =
+            error instanceof WorkspaceBoundaryError
+              ? 'isolation_unverified'
+              : ((error as { failureCode?: TaskFailureCode }).failureCode ?? 'internal_error')
+          results.push(await this.fail(task.id, code, (error as Error).message))
+          continue
+        }
+        // No durable context (e.g. legacy task): fall through and interrupt safely.
       }
       if (task.state === 'committing') {
         const events = this.store.readEvents(task.id)

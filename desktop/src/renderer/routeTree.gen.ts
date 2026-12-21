@@ -23,6 +23,7 @@ import { Route as AppLaunchpadRouteImport } from './routes/app/launchpad'
 import { Route as AppLocalAgentsRouteImport } from './routes/app/local-agents'
 import { Route as AppMarketplaceRouteImport } from './routes/app/marketplace'
 import { Route as AppNotesRouteImport } from './routes/app/notes'
+import { Route as AppOpenagentPluginsRouteImport } from './routes/app/openagent-plugins'
 import { Route as AppReleaseNotesRouteImport } from './routes/app/release-notes'
 import { Route as AppScheduledTasksRouteImport } from './routes/app/scheduled-tasks'
 import { Route as AppTaskWorkbenchRouteImport } from './routes/app/task-workbench'
@@ -163,6 +164,11 @@ const AppMarketplaceRoute = AppMarketplaceRouteImport.update({
 const AppNotesRoute = AppNotesRouteImport.update({
   id: '/notes',
   path: '/notes',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppOpenagentPluginsRoute = AppOpenagentPluginsRouteImport.update({
+  id: '/openagent-plugins',
+  path: '/openagent-plugins',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReleaseNotesRoute = AppReleaseNotesRouteImport.update({
@@ -547,6 +553,7 @@ export interface FileRoutesByFullPath {
   '/app/local-agents': typeof AppLocalAgentsRoute
   '/app/marketplace': typeof AppMarketplaceRouteWithChildren
   '/app/notes': typeof AppNotesRoute
+  '/app/openagent-plugins': typeof AppOpenagentPluginsRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/task-workbench': typeof AppTaskWorkbenchRoute
@@ -632,6 +639,7 @@ export interface FileRoutesByTo {
   '/app/launchpad': typeof AppLaunchpadRoute
   '/app/local-agents': typeof AppLocalAgentsRoute
   '/app/notes': typeof AppNotesRoute
+  '/app/openagent-plugins': typeof AppOpenagentPluginsRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/task-workbench': typeof AppTaskWorkbenchRoute
@@ -716,6 +724,7 @@ export interface FileRoutesById {
   '/app/local-agents': typeof AppLocalAgentsRoute
   '/app/marketplace': typeof AppMarketplaceRouteWithChildren
   '/app/notes': typeof AppNotesRoute
+  '/app/openagent-plugins': typeof AppOpenagentPluginsRoute
   '/app/release-notes': typeof AppReleaseNotesRoute
   '/app/scheduled-tasks': typeof AppScheduledTasksRoute
   '/app/task-workbench': typeof AppTaskWorkbenchRoute
@@ -805,6 +814,7 @@ export interface FileRouteTypes {
     | '/app/local-agents'
     | '/app/marketplace'
     | '/app/notes'
+    | '/app/openagent-plugins'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/task-workbench'
@@ -890,6 +900,7 @@ export interface FileRouteTypes {
     | '/app/launchpad'
     | '/app/local-agents'
     | '/app/notes'
+    | '/app/openagent-plugins'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/task-workbench'
@@ -973,6 +984,7 @@ export interface FileRouteTypes {
     | '/app/local-agents'
     | '/app/marketplace'
     | '/app/notes'
+    | '/app/openagent-plugins'
     | '/app/release-notes'
     | '/app/scheduled-tasks'
     | '/app/task-workbench'
@@ -1149,6 +1161,13 @@ declare module '@tanstack/react-router' {
       path: '/notes'
       fullPath: '/app/notes'
       preLoaderRoute: typeof AppNotesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/app/openagent-plugins': {
+      id: '/app/openagent-plugins'
+      path: '/openagent-plugins'
+      fullPath: '/app/openagent-plugins'
+      preLoaderRoute: typeof AppOpenagentPluginsRouteImport
       parentRoute: typeof AppRoute
     }
     '/app/release-notes': {
@@ -1692,6 +1711,7 @@ interface AppRouteChildren {
   AppLocalAgentsRoute: typeof AppLocalAgentsRoute
   AppMarketplaceRoute: typeof AppMarketplaceRouteWithChildren
   AppNotesRoute: typeof AppNotesRoute
+  AppOpenagentPluginsRoute: typeof AppOpenagentPluginsRoute
   AppReleaseNotesRoute: typeof AppReleaseNotesRoute
   AppScheduledTasksRoute: typeof AppScheduledTasksRoute
   AppTaskWorkbenchRoute: typeof AppTaskWorkbenchRoute
@@ -1717,6 +1737,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLocalAgentsRoute: AppLocalAgentsRoute,
   AppMarketplaceRoute: AppMarketplaceRouteWithChildren,
   AppNotesRoute: AppNotesRoute,
+  AppOpenagentPluginsRoute: AppOpenagentPluginsRoute,
   AppReleaseNotesRoute: AppReleaseNotesRoute,
   AppScheduledTasksRoute: AppScheduledTasksRoute,
   AppTaskWorkbenchRoute: AppTaskWorkbenchRoute,

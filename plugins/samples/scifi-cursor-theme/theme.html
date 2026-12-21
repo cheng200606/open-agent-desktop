@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      #cursor {
+        position: fixed;
+        left: 0;
+        top: 0;
+        width: 36px;
+        height: 36px;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 120ms ease-out;
+        will-change: transform;
+      }
+      #cursor.visible { opacity: 0.92; }
+      .neon {
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        background: radial-gradient(circle, rgba(110, 210, 255, 0.28), rgba(110, 210, 255, 0) 68%);
+        filter: blur(2px);
+      }
+      svg { position: absolute; inset: 0; overflow: visible; }
+    </style>
+  </head>
+  <body>
+    <div id="cursor">
+      <div class="neon"></div>
+      <svg viewBox="0 0 36 36" width="36" height="36" aria-hidden="true">
+        <defs>
+          <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#f4f7fa" />
+            <stop offset="0.45" stop-color="#9aa7b3" />
+            <stop offset="0.55" stop-color="#e6edf3" />
+            <stop offset="1" stop-color="#5f6b76" />
+          </linearGradient>
+          <linearGradient id="neonLine" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#7fe7ff" />
+            <stop offset="1" stop-color="#8f7dff" />
+          </linearGradient>
+        </defs>
+        <path d="M4 3 L29 14 L18 18 L13 29 Z" fill="url(#metal)" stroke="url(#neonLine)" stroke-width="1.2" stroke-linejoin="round" />
+        <path d="M14 14 L18 18" stroke="rgba(255,255,255,0.65)" stroke-width="0.9" />
+        <circle cx="4.5" cy="3.5" r="1.4" fill="#9ff0ff" />
+      </svg>
+    </div>
+    <script>
+      const cursor = document.getElementById('cursor')
+      let seen = false
+      window.addEventListener('message', (event) => {
+        const data = event.data
+        if (!data || data.source !== 'openagent-theme-host' || data.type !== 'pointer') return
+        if (typeof data.x !== 'number' || typeof data.y !== 'number') return
+        cursor.style.transform = `translate3d(${data.x - 4}px, ${data.y - 3}px, 0)`
+        if (!seen) {
+          seen = true
+          cursor.classList.add('visible')
+        }
+      })
+      // Ask the host for the last known pointer position once this document is ready.
+      window.parent.postMessage({ source: 'openagent-theme-plugin', type: 'pointer-request' }, '*')
+    </script>
+  </body>
+</html>

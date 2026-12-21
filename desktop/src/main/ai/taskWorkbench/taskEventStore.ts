@@ -41,6 +41,14 @@ export interface CreateTaskInput extends TaskCreateRequest {
   readonly id?: string
 }
 
+/** Persisted sidecar used to revalidate a pending approval after a restart. */
+export interface TaskApprovalContext {
+  readonly sourceRoot: string
+  readonly targetRoot: string
+  readonly outputName: string
+  readonly stagingRoot: string
+}
+
 const SAFE_TASK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
 function atomicWrite(filePath: string, content: string): void {
@@ -126,6 +134,43 @@ export class TaskEventStore {
 
   private eventsPath(taskId: string): string {
     return path.join(this.taskDir(taskId), 'events.jsonl')
+  }
+
+  private approvalContextPath(taskId: string): string {
+    return path.join(this.taskDir(taskId), 'approval-context.json')
+  }
+
+  saveApprovalContext(taskId: string, context: TaskApprovalContext): void {
+    atomicWrite(this.approvalContextPath(taskId), JSON.stringify(context, null, 2))
+  }
+
+  getApprovalContext(taskId: string): TaskApprovalContext | undefined {
+    if (!SAFE_TASK_ID.test(taskId)) return undefined
+    try {
+      const parsed = JSON.parse(fs.readFileSync(this.approvalContextPath(taskId), 'utf8'))
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        typeof parsed.sourceRoot === 'string' &&
+        typeof parsed.targetRoot === 'string' &&
+        typeof parsed.outputName === 'string' &&
+        typeof parsed.stagingRoot === 'string'
+      ) {
+        return parsed as TaskApprovalContext
+      }
+    } catch {
+      // missing or unreadable sidecar
+    }
+    return undefined
+  }
+
+  clearApprovalContext(taskId: string): void {
+    if (!SAFE_TASK_ID.test(taskId)) return
+    try {
+      fs.rmSync(this.approvalContextPath(taskId), { force: true })
+    } catch {
+      // best effort cleanup
+    }
   }
 
   private writeSnapshot(task: TaskRecord): void {

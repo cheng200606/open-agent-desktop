@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "aurora-theme",
+  "name": "极光背景",
+  "version": "0.1.0",
+  "description": "只在自己的沙箱 iframe 内绘制低对比极光背景，不接触业务 DOM 与 IPC。",
+  "kind": "theme",
+  "theme": {
+    "title": "极光背景",
+    "file": "theme.html"
+  }
+}

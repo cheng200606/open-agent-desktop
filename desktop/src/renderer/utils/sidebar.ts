@@ -106,7 +106,8 @@ const SIDEBAR_APP_DEFINITIONS = [
   },
   { id: 'api_gateway', routePrefix: '/app/api-gateway' },
   { id: 'usage', routePrefix: '/app/usage' },
-  { id: 'task_workbench', routePrefix: '/app/task-workbench' }
+  { id: 'task_workbench', routePrefix: '/app/task-workbench' },
+  { id: 'openagent_plugins', routePrefix: '/app/openagent-plugins' }
 ] as const satisfies readonly SidebarAppDefinition[]
 
 export type SidebarAppId = (typeof SIDEBAR_APP_DEFINITIONS)[number]['id']
@@ -170,7 +171,8 @@ export const SIDEBAR_SHORTCUT_PROVIDER_IDS = {
   FILE_ENTRY: 'core.file-entry',
   CODE_CLI: 'core.code-cli',
   LOCAL_AGENT: 'core.local-agent',
-  PLUGIN_PAGE: 'core.plugin-page'
+  PLUGIN_PAGE: 'core.plugin-page',
+  OPENAGENT_PLUGIN: 'core.openagent-plugin'
 } as const
 
 const NON_PERSISTED_SIDEBAR_SHORTCUT_PROVIDER_IDS = new Set([

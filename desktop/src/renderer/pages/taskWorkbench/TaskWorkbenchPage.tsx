@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { Link } from '@tanstack/react-router'
+
 import {
+  TaskWorkbenchHermesSettings,
   TaskWorkbenchPanel,
   toTaskHistoryItem,
   useTaskWorkbench,
@@ -8,7 +11,12 @@ import {
 } from '@renderer/components/task-workbench'
 import { ipcApi } from '@renderer/ipc'
 import type { TaskCreateRequest, TaskDecisionRequest, TaskRecord, TaskStopRequest } from '@shared/ai/taskWorkbench'
-import type { TaskWorkbenchInfo } from '@shared/ipc/schemas/taskWorkbench'
+import type {
+  TaskWorkbenchConfigInput,
+  TaskWorkbenchConnectionTestInput,
+  TaskWorkbenchConnectionTestResult,
+  TaskWorkbenchInfo
+} from '@shared/ipc/schemas/taskWorkbench'
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error && error.message) return error.message
@@ -187,12 +195,46 @@ export default function TaskWorkbenchPage() {
     [applyView, busy]
   )
 
-  const disabled = info?.mode !== 'replay'
+  const handleSaveConfig = useCallback(async (input: TaskWorkbenchConfigInput) => {
+    const next = await ipcApi.request('task_workbench.save_config', input)
+    setInfo(next)
+    return next
+  }, [])
+
+  const handleTestConnection = useCallback(async (input: TaskWorkbenchConnectionTestInput) => {
+    const result: TaskWorkbenchConnectionTestResult = await ipcApi.request('task_workbench.test_connection', input)
+    return result
+  }, [])
+
+  const handleRecheckIsolation = useCallback(async () => {
+    const next = await ipcApi.request('task_workbench.check_isolation')
+    setInfo(next)
+    return next
+  }, [])
+
+  const handleInstallHermes = useCallback(async () => {
+    await ipcApi.request('binary.install_tool', { name: 'hermes' })
+    const next = await ipcApi.request('task_workbench.check_isolation')
+    setInfo(next)
+    return next
+  }, [])
+
+  const disabled = info?.mode !== 'replay' && info?.mode !== 'hermes'
+  const model = info?.config?.model ?? 'deepseek-v4.1-flash'
+  const showConfig = Boolean(info && info.featureFlagEnabled && info.mode !== 'replay')
 
   return (
     <div className="mx-auto flex h-full w-full max-w-4xl flex-col gap-4 overflow-auto p-4" data-testid="tw-page">
       <header className="flex flex-col gap-2">
-        <h1 className="text-lg font-semibold text-foreground">任务工作台</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-lg font-semibold text-foreground">任务工作台</h1>
+          <Link
+            to="/app/openagent-plugins"
+            className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+            data-testid="tw-plugins-link">
+            本地插件 →
+          </Link>
+        </div>
         <p className="text-sm text-muted-foreground">
           选定工作目录，描述要整理的事项，由执行器生成 Markdown 报告；写入前由你批准。
         </p>
@@ -206,6 +248,17 @@ export default function TaskWorkbenchPage() {
         ) : null}
       </header>
 
+      {showConfig && info ? (
+        <TaskWorkbenchHermesSettings
+          info={info}
+          busy={busy}
+          onSave={handleSaveConfig}
+          onTest={handleTestConnection}
+          onRecheck={handleRecheckIsolation}
+          onInstallHermes={handleInstallHermes}
+        />
+      ) : null}
+
       <section className="flex flex-col gap-2" aria-label="工作目录">
         <label className="text-sm font-medium text-foreground" htmlFor="tw-source-dir">
           工作目录（包含 Markdown 输入文件）
@@ -217,6 +270,7 @@ export default function TaskWorkbenchPage() {
             className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm text-foreground"
             placeholder="例如 D:\work\weekly"
             value={sourceDir}
+            disabled={disabled}
             onChange={(event) => {
               setSourceDir(event.target.value)
               setInputNames([])
@@ -253,13 +307,14 @@ export default function TaskWorkbenchPage() {
       <TaskWorkbenchPanel
         controller={controller}
         runtime="hermes"
-        model="deepseek-v4.1-flash"
+        model={model}
         onSubmit={handleSubmit}
         onApprove={(request) => handleDecision(request, 'approve')}
         onReject={(request) => handleDecision(request, 'reject')}
         onStop={handleStop}
         history={history}
         onSelectHistory={handleSelectHistory}
+        readOnly={disabled}
       />
     </div>
   )

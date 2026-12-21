@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "liquid-glass-theme",
+  "name": "液态玻璃",
+  "version": "0.1.0",
+  "description": "低对比磨砂玻璃光带与内发光边缘，仅绘制在沙箱叠加层内，不接触业务 DOM。",
+  "kind": "theme",
+  "theme": {
+    "title": "液态玻璃",
+    "file": "theme.html"
+  }
+}

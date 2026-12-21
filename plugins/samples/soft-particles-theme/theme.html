@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+      canvas { display: block; width: 100%; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <canvas id="c"></canvas>
+    <script>
+      const canvas = document.getElementById('c')
+      const ctx = canvas.getContext('2d')
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+      let width = 0
+      let height = 0
+      let particles = []
+      let raf = 0
+      function resize() {
+        width = canvas.width = Math.max(1, Math.floor(window.innerWidth * devicePixelRatio))
+        height = canvas.height = Math.max(1, Math.floor(window.innerHeight * devicePixelRatio))
+        const count = Math.min(56, Math.round((window.innerWidth * window.innerHeight) / 26000))
+        particles = Array.from({ length: count }, (_, index) => ({
+          x: Math.random() * width,
+          y: Math.random() * height,
+          vx: (Math.random() - 0.5) * 0.12 * devicePixelRatio,
+          vy: (Math.random() - 0.5) * 0.12 * devicePixelRatio,
+          r: (1.2 + Math.random() * 2.2) * devicePixelRatio,
+          hue: 185 + (index % 5) * 12,
+          phase: Math.random() * Math.PI * 2
+        }))
+      }
+      function draw(now) {
+        const t = now / 1000
+        ctx.clearRect(0, 0, width, height)
+        for (const p of particles) {
+          if (!reduce) {
+            p.x += p.vx
+            p.y += p.vy
+            if (p.x < -20) p.x = width + 20
+            if (p.x > width + 20) p.x = -20
+            if (p.y < -20) p.y = height + 20
+            if (p.y > height + 20) p.y = -20
+          }
+          const glow = 0.2 + 0.08 * Math.sin(t * 0.6 + p.phase)
+          const gradient = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 9)
+          gradient.addColorStop(0, `hsla(${p.hue}, 55%, 74%, ${glow})`)
+          gradient.addColorStop(1, `hsla(${p.hue}, 55%, 74%, 0)`)
+          ctx.fillStyle = gradient
+          ctx.beginPath()
+          ctx.arc(p.x, p.y, p.r * 9, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.lineWidth = 0.6 * devicePixelRatio
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const a = particles[i]
+            const b = particles[j]
+            const distance = Math.hypot(a.x - b.x, a.y - b.y)
+            const max = 150 * devicePixelRatio
+            if (distance < max) {
+              ctx.strokeStyle = `rgba(150, 205, 220, ${(1 - distance / max) * 0.06})`
+              ctx.beginPath()
+              ctx.moveTo(a.x, a.y)
+              ctx.lineTo(b.x, b.y)
+              ctx.stroke()
+            }
+          }
+        }
+        raf = requestAnimationFrame(draw)
+      }
+      function start() {
+        cancelAnimationFrame(raf)
+        if (reduce) {
+          draw(0)
+        } else {
+          raf = requestAnimationFrame(draw)
+        }
+      }
+      resize()
+      start()
+      window.addEventListener('resize', () => { resize(); start() })
+      window.addEventListener('pagehide', () => cancelAnimationFrame(raf))
+    </script>
+  </body>
+</html>

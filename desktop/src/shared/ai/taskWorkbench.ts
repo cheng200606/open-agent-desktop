@@ -5,7 +5,7 @@
  * transitions as frozen for M2; additive optional fields require a schema bump.
  */
 
-export const TASK_WORKBENCH_SCHEMA_VERSION = 1 as const
+export const TASK_WORKBENCH_SCHEMA_VERSION = 2 as const
 export const TASK_WORKBENCH_FLAG_ENV = 'CS_TASK_WORKBENCH'
 
 export type TaskRuntimeId = 'hermes' | 'dsh'
@@ -88,6 +88,8 @@ export interface TaskApprovalRequest {
   readonly sources: readonly TaskSourceHash[]
 }
 
+export type TaskApprovalRequestedReason = 'restart_revalidation'
+
 export interface TaskError {
   readonly code: TaskFailureCode
   readonly message: string
@@ -135,7 +137,7 @@ export type TaskEventPayloads = {
   'runtime.event': { kind: 'session' | 'message' | 'thinking' | 'status'; summary: string }
   'tool.event': { name: string; status: 'started' | 'completed' | 'denied'; summary: string }
   'validation.result': { ok: boolean; attempt: number; issueCount: number; summary: string }
-  'approval.requested': { approval: TaskApprovalRequest }
+  'approval.requested': { approval: TaskApprovalRequest; reason?: TaskApprovalRequestedReason }
   'approval.resolved': { approvalId: string; approved: boolean }
   'commit.intent': { approvalId: string; targetPath: string; candidateHash: string; baseHash: string | null }
   'commit.result': { ok: boolean; targetPath: string; sha256?: string; errorCode?: TaskFailureCode }
@@ -297,7 +299,14 @@ export function applyTaskEvent(task: TaskRecord, event: TaskEvent, timestamp?: s
       break
     case 'approval.requested': {
       if (task.state !== 'awaitingApproval') return { status: 'stale', task }
-      next = { ...task, pendingApproval: event.payload.approval, updatedAt: at }
+      // Re-issued approvals (e.g. after restart revalidation) carry their own fresh revision so
+      // the previous approval id and revision can never be replayed.
+      next = {
+        ...task,
+        revision: Math.max(task.revision, event.payload.approval.revision),
+        pendingApproval: event.payload.approval,
+        updatedAt: at
+      }
       break
     }
     case 'approval.resolved': {

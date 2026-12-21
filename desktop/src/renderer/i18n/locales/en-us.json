@@ -7607,6 +7607,7 @@
   "title.paintings": "Paintings",
   "title.settings": "Settings",
   "title.task_workbench": "Task Workbench",
+  "title.openagent_plugins": "Local Plugins",
   "title.translate": "Translate",
   "title.work": "Work",
   "toast.error.account": "Open $t(settings.profile.title) settings",

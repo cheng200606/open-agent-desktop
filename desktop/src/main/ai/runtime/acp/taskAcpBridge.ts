@@ -42,6 +42,8 @@ export interface StartSessionInput {
   readonly cwd: string
   readonly projectId: string
   readonly configVersion?: string
+  /** Relative Markdown output file the executor writes inside its staged cwd. */
+  readonly outputName?: string
 }
 
 export interface TaskAcpTransport {
@@ -323,9 +325,9 @@ export class TaskAcpBridge {
     if (reclaimed) {
       await this.closeLease(lease)
     } else {
-      // Acknowledge may still leave the process alive; closing is bounded and idempotent.
-      lease.alive = false
-      this.leases.delete(lease.key)
+      // Cooperative acknowledgement alone does not guarantee the child process exited;
+      // always run the bounded close path so sessions and process trees are reclaimed.
+      await this.closeLease(lease)
     }
     return { cancelled: true, reclaimed }
   }

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "notes-panel",
+  "name": "便签面板",
+  "version": "0.1.0",
+  "description": "运行在沙箱 iframe 中的 UI 面板示例，只通过受限 postMessage 桥接回传。",
+  "kind": "ui",
+  "ui": {
+    "title": "便签面板",
+    "file": "ui/panel.html"
+  }
+}

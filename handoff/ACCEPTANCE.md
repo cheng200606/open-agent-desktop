@@ -1,24 +1,37 @@
 # M2 验收表
 
-## 实测状态（2026-12-20，主控复核）
+## 实测状态（2026-12-21，真实 Hermes 闭环复核）
 
-口径：**回放**＝进程内确定性替身（`CS_TASK_WORKBENCH_REPLAY=1`，不调用网关/Hermes/DSH）；**模拟**＝单元/组件测试中的故障替身；**真实**＝真实网关/真实执行器/真实 Electron 端到端。真实执行器隔离尚未验证，`taskWorkbenchRuntime.ts` 中真实目录任务默认关闭，因此以下结论不得把回放写成真实运行时验收。
+口径：**回放**＝进程内确定性替身（`CS_TASK_WORKBENCH_REPLAY=1`）；**模拟**＝单元/组件测试中的故障替身；**真实**＝真实 Electron + 真实 WSL Hermes + 本地 OpenAI 兼容网关（`http://127.0.0.1:18541/v1`，`qwen2.5-7b`）。外部 WorkBuddy 网关尚未授权运行，不写入真实通过项。
 
 | ID | 状态 | 实测结果 | 证据 / 剩余缺口 |
 |---|---|---|---|
-| A00 | 部分（模拟） | M0 已验证未修改 Cherry 的原聊天正常流/截断流与独立数据目录；`isTaskWorkbenchEnabled` 开关关闭时仅阻止新任务创建（单测）。本轮未在真实 Electron 中单独复测「关闭开关后原聊天」。 | `m1/REPORT.md`、`src/shared/ai/__tests__/taskWorkbench.test.ts`、`taskWorkbenchService.test.ts`；缺口：关闭开关的真实窗口回归。 |
-| A01 | 通过（回放 + 单测） | 重复 `requestId` 双击发送幂等、乱序/缺号暂存与补读、终态不回退、重启回读与截断日志容错由 8 项存储单测 + 渲染层 2 项单测覆盖；真实 Electron 回放中历史与当前状态一致。 | `taskEventStore.test.ts`、`taskWorkbench.test.tsx`、`handoff/evidence/T10-succeeded.png` |
-| A02 | 部分（模拟失败分类） | 桥接层模拟 8787 离线、11128 拒绝、短上下文、启动超时均明确报错且不静默切换（10 项单测）；**真实网关执行未验证**：主进程未接入真实 Hermes ACP 传输，真实目录任务关闭。 | `taskAcpBridge.test.ts`；缺口：真实 Hermes + WorkBuddy 子进程会话、真实工具事件与草稿。 |
-| A03 | 受阻 | 宿主机路径校验/暂存/提交门在**合成目录**上通过：遍历/绝对/UNC/盘符相对/URI/主目录拒绝、junction 越界阻断、输入只读复制、批准绑定目标与内容摘要、旧批准失效、目标并发变化拒绝、换链与磁盘满失败无半成品（`workspaceIsolation` 9 + `commitGate` 14 项）。**真实执行器隔离未证明**（`confinesToDirectory`/`blocksLinks`/`blocksDirectWrites` 未经真实进程实测），真实目录任务保持关闭。 | `workspaceIsolation.test.ts`、`commitGate.test.ts`；受阻项：Hermes/DSH 直接写入与符号链接限制无法由 ACP 保证，需系统级沙箱/容器后才可解锁。 |
-| A04 | 通过（真实 Electron 窗口 + 回放执行器） | 真实窗口经侧边栏/启动台打开任务工作台；填写目录+扫描 `a.md`/`b.md`；第一轮批准前目标不存在、拒绝后仍不存在且状态 `rejected`；第二轮批准后 `succeeded`、显示产物 `report.md` 且磁盘内容逐字节等于黄金三行、原输入不变；历史保留两条并可点选回看。组件单测另覆盖焦点落在批准按钮、键盘操作、预览/来源/差异、拒绝后不重复弹同一审批、打开报告链接。 | `handoff/status/T10.md`、`handoff/evidence/T10-summary.md`、`T10-approval.png`、`T10-succeeded.png`、`taskWorkbench.test.tsx`（34 项） |
-| A05 | 通过（合成夹具 + 单测） | 校验器 28 项覆盖漏行、重复、来源错、含已完成项、无来源、多复选框、乱序、空报告、额外文件、输入变化、同名待办、中文文件名、全部完成约定；编排器覆盖模型声称 DONE 但报告无效被拒、失败后最多一次自动修正、第二次失败不提交、无待办不写空报告。 | `reportValidator.test.ts`、`taskWorkbenchService.test.ts`、夹具 `fixtures/reportValidator/*` |
-| A06 | 模拟通过（单测） | 桥接层有界取消/租约回收/迟发事件分类；编排器覆盖执行中停止、待批停止并拒绝旧批准、进程退出标失败、取消与失败/中断区分、停止后不提交。未做真实进程注入退出 e2e。 | `taskAcpBridge.test.ts`、`taskWorkbenchService.test.ts`、`taskWorkbench.test.tsx` |
-| A07 | 模拟通过（单测） | 存储重启回读/快照过期重建/断尾日志容错；提交门覆盖重命名后崩溃恢复不重写并报告 committed、未提交报告 not_committed、内容无关提示 manual_check；编排器 `reconcileAfterRestart` 覆盖提交中崩溃对账与运行中任务标 interrupted。未做真实 Electron 多次重启 e2e。 | `taskEventStore.test.ts`、`commitGate.test.ts`、`taskWorkbenchService.test.ts` |
-| A08 | 模拟通过（单测） | 提交门覆盖候选内容变化、输入变化、已有目标内容变化、批准后目标出现、旧批准重放、双击批准只提交一次、磁盘满、重命名前故障注入无残留临时文件、取消在提交/重命名前生效；渲染层/编排器覆盖陈旧 revision 与错误 approvalId 被拒。 | `commitGate.test.ts`、`taskWorkbenchService.test.ts` |
-| A09 | 部分（进程内模拟） | 只读适配器 6 项单测：固定标记 `OAD-M2-READONLY-MARKER-7F3A`、越权项目/工具拒绝、断联可恢复、同项目/运行时/模型复用上下文且切换即清空、日志凭据脱敏。**未注册为真实 MCP stdio server**，未接入桌面设置或真实执行器调用。 | `readonlyMcp.test.ts`；缺口：stdio JSON-RPC 包装、真实调用结果展示。 |
-| A10 | 未通过（受阻；仅回放单轮） | 真实 Electron 回放模式完成 1 轮拒绝 + 1 轮批准并回读黄金报告；原输入内容/哈希不变；截图留存。**未完成真实网关连续三轮**（受真实执行器隔离未证明与未接入真实 ACP 传输阻塞）；**未做关闭开关重启后历史可读的真实窗口回归**。 | `handoff/evidence/T10-summary.md`、`T11-recalc.txt`；受阻原因见 A02/A03。 |
+| A00 | 通过（真实窗口） | 功能开关默认开启；`CS_TASK_WORKBENCH=0` 时真实 Electron 仍落原聊天，任务页为只读历史（输入/发送/扫描禁用）。 | `taskWorkbench.disabled.test.ts`、`handoff/evidence/T14-flag-off.png`、`m1/REPORT.md` |
+| A01 | 通过（回放 + 单测） | 幂等、乱序/缺号、终态不回退、重启回读由存储/共享/渲染单测与回放冒烟覆盖。 | `taskEventStore.test.ts`、`taskWorkbench.test.tsx`、`handoff/evidence/T10-succeeded.png` |
+| A02 | 部分（真实本地网关） | 真实 Electron 经 WSL Hermes 完成真实 ACP 会话、工具事件、审批草稿与报告写入；失败分类单测保留。**WorkBuddy 真实外部网关连续三轮未运行（T15 待授权）**。 | `taskWorkbench.real.test.ts`、`handoff/status/T14.md`、`T14-real-*.png` |
+| A03 | 通过（B 方案 WSL + bwrap） | 7 项 bwrap 探针全部通过；独立测试验证孤儿进程树被 kill、陈旧目录清理；宿主提交门覆盖越界路径、符号链接/junction、目标并发变化、旧批准重放。**方案 A（低权限 Windows 用户 + ACL + Job Object）未落地亦未宣称通过**。 | `wslHermesSandbox.ts`、`wslHermesTransport.manual.test.ts`、`commitGate.test.ts`、`handoff/status/T13.md` |
+| A04 | 通过（真实 Electron + 真实 Hermes） | 真实窗口配置/测试连接/保存后：第一轮拒绝 `rejected` 且无 `report.md`；第二轮批准 `succeeded`，报告逐字符合黄金三行（忽略尾换行），输入不变，历史两条可回看；焦点/审批单测保留。 | `taskWorkbench.real.test.ts`、`handoff/status/T14.md`、`T14-real-approval.png`、`T14-real-succeeded.png` |
+| A05 | 通过（合成夹具 + 单测） | 校验器 28 项覆盖漏行、重复、来源错、已完成项、无来源、多复选框、乱序、空报告、额外文件、输入变化、中文文件名等；编排器覆盖最多一次自动修正与失败不提交。 | `reportValidator.test.ts`、`taskWorkbenchService.test.ts`、`fixtures/reportValidator/*` |
+| A06 | 部分（真实拒绝 + 单测模拟） | 真实审批拒绝路径通过且无写入；停止/取消、进程退出、迟到事件仍由桥接/编排器单测覆盖，未做真实停止注入 e2e。 | `taskWorkbench.real.test.ts`、`taskAcpBridge.test.ts`、`taskWorkbenchService.test.ts` |
+| A07 | 部分（真实重启 + 单测） | 真实 Electron 关闭后同 profile 重启：未决写入重新对账，生成新 `approvalId` 并显示「旧批准已失效」提示，重新批准后写入并校验成功。提交中/替换后崩溃恢复与重复恢复不重写仍为提交门单测。 | `taskWorkbench.restart.real.test.ts`、`T14-restart-reapproval.png`、`T14-restart-succeeded.png`、`commitGate.test.ts` |
+| A08 | 通过（提交门单测 + 真实换批准） | 候选/输入/目标变化、已有目标出现、旧批准重放、双击、磁盘满、临时文件残留等单测通过；真实重启后旧 `approvalId` 被新 revision 替换，无法直接沿用。 | `commitGate.test.ts`、`taskWorkbench.restart.real.test.ts` |
+| A09 | 部分（进程内模拟） | 只读适配器 6 项单测通过；**仍未注册为真实 MCP stdio server**，未接入桌面设置与真实执行器调用。 | `readonlyMcp.test.ts` |
+| A10 | 部分（真实本地网关，T15 待授权） | 真实 Electron + 真实 Hermes 本地 Qwen 网关：拒绝 + 批准 + 产物校验 + 输入不变 + 历史 + 重启重新批准 + 开关关闭只读均通过。**未跑 WorkBuddy 外部网关连续三轮**，不能标为完整 A10 通过。 | `taskWorkbench.real.test.ts`、`taskWorkbench.restart.real.test.ts`、`taskWorkbench.disabled.test.ts`、`handoff/status/T14.md` |
 
-**放行结论：M2 全部验收条件未满足。** 当前仅可作为 **M2a 离线演示**（真实 Electron 界面 + 进程内回放替身，真实目录任务保持关闭）；**不放行 M2b / 真实工作区**。解除受阻至少需要：① 为 Hermes（及 DSH）接入真实 ACP 传输并完成真实网关三轮；② 提供并实测系统级执行器文件隔离（越界/符号链接/直接写入均阻断）；③ 将只读 MCP 适配器注册为真实 stdio server 并在桌面中验证。
+**放行结论（2026-12-21）：** T12–T14 的真实 Hermes 文件任务闭环已在 **本地模型网关** 下通过，真实目录入口仅在 Hermes 检测、WSL 就绪与 7 项隔离探针全部通过时开放；`CS_TASK_WORKBENCH=0` 回到原聊天并保留只读历史。**T15（WorkBuddy 外部网关连续三轮）未运行，需用户明确授权**；A09 只读 MCP 真实 stdio 注册未完成；A06/A07 的进程级注入 e2e 仍有余项。因此当前可交付内部 v0.1（本地网关闭环 + 本地插件系统 + 主题样例），不得宣称已通过外部网关验收或正式发布。完整范围见 `handoff/RELEASE-v0.1.md`。
+
+### P1 任务状态（2026-12-21）
+
+| 任务 | 状态 | 摘要 / 证据 |
+|---|---|---|
+| T16 插件契约与双轨加载 | 完成 | JS Worker / CLI JSON-RPC、默认关闭开发者模式、崩溃隔离、8 项主进程单测通过；`handoff/status/T16.md` |
+| T17 插件扩展点 | 部分完成 | 工作流 `task.completed` 触发、侧边栏动态入口、UI iframe 受限 bridge、主题叠加层已实现；**Hermes 会话内工具/技能注册未实现**；`handoff/status/T17.md` |
+| T18 插件管理页与示例 | 完成 | 管理页、本地安装/卸载、启停、日志、侧边栏入口；真实 Electron E2E 1 passed（17.2s）；`handoff/status/T18.md`、`handoff/evidence/T18-plugins-page.png`、`T18-plugins-disabled.png` |
+| T21 主题插件规范与样例 | 部分完成 | 5 个主题样例（极光、液态玻璃、柔光粒子、复古颗粒、科幻光标）；E2E 验证 aurora 与 scifi-cursor 叠加层及关闭恢复；未逐个人工走查/性能基线；`handoff/status/T21.md` |
+| T22 DSH 产品面清理 | 完成 | 任务工作台只走 Hermes，DSH 仅保留代码参考；不配置 DSH 可完成首版验收；`handoff/status/T22.md` |
+| T19 / T20 界面基线与品牌视觉 | 未开始，延后 v0.2 | 当前仍为独立任务页单页布局与 Cherry 既有中性视觉；见 `handoff/status/T19-T20.md` |
+
+> 内部 v0.1 交付说明、回归命令与已知限制见 [`RELEASE-v0.1.md`](RELEASE-v0.1.md)。
 
 ---
 

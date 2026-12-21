@@ -9,14 +9,19 @@ import type { IpcHandlersFor } from '@shared/ipc/types'
 
 import { exposeAiError } from './exposeAiError'
 
-function requireOrchestrator() {
+async function requireOrchestrator() {
   const runtime = getTaskWorkbenchRuntime()
+  await runtime.ensureReady()
   if (!runtime.orchestrator) throw new Error(runtime.info.reason)
   return runtime.orchestrator
 }
 
 export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSchemas> = {
-  'task_workbench.info': async () => getTaskWorkbenchRuntime().info,
+  'task_workbench.info': async () => {
+    const runtime = getTaskWorkbenchRuntime()
+    await runtime.ensureReady()
+    return runtime.info
+  },
   'task_workbench.pick_directory': async (input) => {
     const result = await dialog.showOpenDialog({
       title: input?.title ?? '选择任务工作目录',
@@ -38,17 +43,19 @@ export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSc
     return { inputNames }
   },
   'task_workbench.start': (input) =>
-    exposeAiError('task_workbench.start', () => requireOrchestrator().startTask(input)),
+    exposeAiError('task_workbench.start', async () => (await requireOrchestrator()).startTask(input)),
   'task_workbench.approve': ({ taskId, expectedRevision, approvalId }) =>
-    exposeAiError('task_workbench.approve', () =>
-      requireOrchestrator().approve(taskId, { taskId, expectedRevision, approvalId })
+    exposeAiError('task_workbench.approve', async () =>
+      (await requireOrchestrator()).approve(taskId, { taskId, expectedRevision, approvalId })
     ),
   'task_workbench.reject': ({ taskId, expectedRevision, approvalId }) =>
-    exposeAiError('task_workbench.reject', () =>
-      requireOrchestrator().reject(taskId, { taskId, expectedRevision, approvalId })
+    exposeAiError('task_workbench.reject', async () =>
+      (await requireOrchestrator()).reject(taskId, { taskId, expectedRevision, approvalId })
     ),
   'task_workbench.stop': ({ taskId, expectedRevision }) =>
-    exposeAiError('task_workbench.stop', () => requireOrchestrator().stop(taskId, { taskId, expectedRevision })),
+    exposeAiError('task_workbench.stop', async () =>
+      (await requireOrchestrator()).stop(taskId, { taskId, expectedRevision })
+    ),
   'task_workbench.get': async ({ taskId }) => {
     const { store } = getTaskWorkbenchRuntime()
     const task = store.getTask(taskId)
@@ -62,5 +69,10 @@ export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSc
   'task_workbench.list': async (): Promise<TaskRecord[]> => {
     const { store } = getTaskWorkbenchRuntime()
     return store.listTasks()
-  }
+  },
+  'task_workbench.save_config': (input) =>
+    exposeAiError('task_workbench.save_config', async () => getTaskWorkbenchRuntime().saveConfig(input)),
+  'task_workbench.test_connection': async (input) => getTaskWorkbenchRuntime().testConnection(input),
+  'task_workbench.check_isolation': () =>
+    exposeAiError('task_workbench.check_isolation', async () => getTaskWorkbenchRuntime().recheckIsolation())
 }

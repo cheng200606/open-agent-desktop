@@ -174,7 +174,7 @@ describe('TaskWorkbenchOrchestrator lifecycle', () => {
     const cwd = ctx.fake.started[0].cwd
     expect(cwd.startsWith(ctx.stagingParent)).toBe(true)
     expect(cwd).not.toBe(ctx.sourceDir)
-    expect(ctx.fake.sessions[0].turns[0]).toContain('a.md, b.md')
+    expect(ctx.fake.sessions[0].turns[0]).toContain('inputs/a.md, inputs/b.md')
     expect(ctx.fake.sessions[0].turns[0]).toContain('report.md')
     // Nothing is written to the target before approval.
     expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
@@ -533,6 +533,81 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
     expect(interrupted.state).toBe('interrupted')
     expect(interrupted.pendingApproval).toBeUndefined()
     expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
+  })
+
+  it('reissues and revalidates a pending approval after restart, invalidating the old approval', async () => {
+    const ctx = setup()
+    const original = await ctx.orchestrator.startTask(ctx.input())
+    expect(original.state).toBe('awaitingApproval')
+    const oldApproval = original.pendingApproval!
+    expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
+
+    const freshStore = new TaskEventStore({ baseDir: ctx.storeDir })
+    const freshBridge = new TaskAcpBridge({
+      transport: ctx.fake.transport,
+      probeGateway: { probe: async () => true }
+    })
+    const fresh = new TaskWorkbenchOrchestrator({
+      store: freshStore,
+      bridge: freshBridge,
+      stagingParent: ctx.stagingParent,
+      syntheticTransport: true
+    })
+    const reconciled = await fresh.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reissued = reconciled.find((task) => task.id === original.id)!
+    expect(reissued.state).toBe('awaitingApproval')
+    expect(reissued.revision).toBe(original.revision + 1)
+    expect(reissued.pendingApproval?.approvalId).not.toBe(oldApproval.approvalId)
+    expect(reissued.pendingApproval?.revision).toBe(reissued.revision)
+    const events = freshStore.readEvents(original.id)
+    expect(events.at(-1)?.type).toBe('approval.requested')
+    expect(
+      events.some((event) => event.type === 'approval.requested' && event.payload.reason === 'restart_revalidation')
+    ).toBe(true)
+    expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
+
+    // The pre-restart approval id/revision must not be accepted.
+    await expect(fresh.approve(original.id, decisionFor(original))).rejects.toMatchObject({
+      code: 'approval_stale'
+    })
+    expect(fs.existsSync(path.join(ctx.targetRoot, 'report.md'))).toBe(false)
+
+    const done = await fresh.approve(original.id, decisionFor(reissued))
+    expect(done.state).toBe('succeeded')
+    expect(fs.readFileSync(path.join(ctx.targetRoot, 'report.md'), 'utf8')).toBe(GOLDEN)
+    expect(freshStore.getApprovalContext(original.id)).toBeUndefined()
+  })
+
+  it('recomputes the diff and base hash when the target changed during restart', async () => {
+    const ctx = setup()
+    const original = await ctx.orchestrator.startTask(ctx.input())
+    expect(original.state).toBe('awaitingApproval')
+    const oldApproval = original.pendingApproval!
+    fs.writeFileSync(path.join(ctx.targetRoot, 'report.md'), 'written by someone else\n', 'utf8')
+
+    const freshStore = new TaskEventStore({ baseDir: ctx.storeDir })
+    const fresh = new TaskWorkbenchOrchestrator({
+      store: freshStore,
+      bridge: new TaskAcpBridge({
+        transport: ctx.fake.transport,
+        probeGateway: { probe: async () => true }
+      }),
+      stagingParent: ctx.stagingParent,
+      syntheticTransport: true
+    })
+    const reconciled = await fresh.reconcileAfterRestart({ targetRoot: ctx.targetRoot })
+    const reissued = reconciled.find((task) => task.id === original.id)!
+    expect(reissued.state).toBe('awaitingApproval')
+    expect(reissued.pendingApproval?.approvalId).not.toBe(oldApproval.approvalId)
+    expect(reissued.pendingApproval?.baseHash).not.toBe(oldApproval.baseHash)
+    expect(reissued.pendingApproval?.diff).toContain('-written by someone else')
+    expect(reissued.pendingApproval?.diff).toContain('+a.md: Check invoice 842')
+    // Nothing is overwritten until the freshly issued approval is accepted.
+    expect(fs.readFileSync(path.join(ctx.targetRoot, 'report.md'), 'utf8')).toBe('written by someone else\n')
+    await expect(fresh.approve(original.id, decisionFor(original))).rejects.toMatchObject({ code: 'approval_stale' })
+    const done = await fresh.approve(original.id, decisionFor(reissued))
+    expect(done.state).toBe('succeeded')
+    expect(fs.readFileSync(path.join(ctx.targetRoot, 'report.md'), 'utf8')).toBe(GOLDEN)
   })
 
   it('produces deterministic sequence numbers for a fresh store event helper', () => {

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "soft-particles-theme",
+  "name": "柔光粒子",
+  "version": "0.1.0",
+  "description": "低饱和青蓝柔光粒子与漫反射连线，仅作为背景装饰层，可随时关闭恢复默认。",
+  "kind": "theme",
+  "theme": {
+    "title": "柔光粒子",
+    "file": "theme.html"
+  }
+}

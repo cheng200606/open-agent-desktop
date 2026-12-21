@@ -1,4 +1,4 @@
-import { Plus } from 'lucide-react'
+import { Plus, Puzzle } from 'lucide-react'
 
 import { appLaunchpadPageSlot, getPluginI18nNamespace } from '@cherrystudio/plugin-sdk/ui'
 import { renderAgentEntityIcon, renderAssistantEntityIcon } from '@renderer/components/chat/resourceList/base'
@@ -6,6 +6,13 @@ import { CLI_TOOLS } from '@renderer/components/icons/CliIcon'
 import { LocalAgentIcon } from '@renderer/components/icons/LocalAgentIcon'
 import MiniAppIcon from '@renderer/components/icons/MiniAppIcon'
 import { PluginIcon } from '@renderer/components/plugins/PluginIcon'
+import { ipcApi } from '@renderer/ipc'
+import {
+  OPENAGENT_PLUGINS_CHANGED_EVENT,
+  OPENAGENT_PLUGINS_ROUTE,
+  openAgentPluginPanelUrl,
+  requestOpenAgentPluginPanel
+} from '@renderer/components/plugins/pluginsEvents'
 import {
   buildPluginPageUrl,
   decodePluginPageShortcutResourceId,
@@ -576,6 +583,59 @@ const pluginPageProvider: SidebarShortcutProvider = {
   }
 }
 
+const openAgentPluginPanelProvider: SidebarShortcutProvider = {
+  id: SIDEBAR_SHORTCUT_PROVIDER_IDS.OPENAGENT_PLUGIN,
+  validate: (target) => validates(SIDEBAR_SHORTCUT_PROVIDER_IDS.OPENAGENT_PLUGIN, target),
+  async resolveMany(targets) {
+    const info = await ipcApi.request('openagent_plugins.info')
+    const panels = info.plugins.filter((plugin) => plugin.kind === 'ui' && plugin.enabled)
+    return mapRequested(
+      targets,
+      panels,
+      (plugin) => plugin.id,
+      (plugin) => ({
+        label: plugin.uiTitle || plugin.name,
+        renderIcon: ({ glyphSize, active }) => (
+          <Puzzle size={glyphSize} strokeWidth={active ? 2 : 1.6} />
+        )
+      })
+    )
+  },
+  subscribe(_targets, invalidate) {
+    if (typeof window === 'undefined') return () => {}
+    window.addEventListener(OPENAGENT_PLUGINS_CHANGED_EVENT, invalidate)
+    return () => window.removeEventListener(OPENAGENT_PLUGINS_CHANGED_EVENT, invalidate)
+  },
+  async activate(target, gateway) {
+    if (!this.validate(target)) return
+    const pluginId = target.locator.resourceId
+    let title: string = pluginId
+    try {
+      const info = await ipcApi.request('openagent_plugins.info')
+      const plugin = info.plugins.find((candidate) => candidate.id === pluginId)
+      if (plugin) title = plugin.uiTitle || plugin.name
+    } catch {
+      // The plugins page shows its own load error; still navigate so it can be opened.
+    }
+    const url = openAgentPluginPanelUrl(pluginId)
+    gateway.openWorkspace({
+      url,
+      title,
+      matchesCurrent: (tabUrl) =>
+        parseAppRouteUrl(tabUrl)?.pathname === OPENAGENT_PLUGINS_ROUTE &&
+        new URL(tabUrl, 'app://cherry').searchParams.get('panel') === pluginId,
+      matchesTab: (tabUrl) => parseAppRouteUrl(tabUrl)?.pathname === OPENAGENT_PLUGINS_ROUTE
+    })
+    requestOpenAgentPluginPanel(pluginId)
+  },
+  isActive(target, navigation) {
+    const parsed = parseAppRouteUrl(navigation.url)
+    return (
+      parsed?.pathname === OPENAGENT_PLUGINS_ROUTE && parsed.searchParams.get('panel') === target.locator.resourceId
+    )
+  }
+}
+
 export const CORE_SIDEBAR_SHORTCUT_PROVIDERS: readonly SidebarShortcutProvider[] = [
   appProvider,
   {
@@ -605,7 +665,8 @@ export const CORE_SIDEBAR_SHORTCUT_PROVIDERS: readonly SidebarShortcutProvider[]
   fileEntryProvider,
   codeCliProvider,
   localAgentProvider,
-  pluginPageProvider
+  pluginPageProvider,
+  openAgentPluginPanelProvider
 ]
 function resourceIconSubscription(
   endpoint: '/agents' | '/assistants',

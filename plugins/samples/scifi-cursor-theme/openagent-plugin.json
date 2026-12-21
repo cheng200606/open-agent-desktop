@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "scifi-cursor-theme",
+  "name": "科幻光标",
+  "version": "0.1.0",
+  "description": "跟随鼠标的拉丝金属与霓虹夹层箭头装饰层；不拦截点击、不隐藏系统光标。",
+  "kind": "theme",
+  "theme": {
+    "title": "科幻光标",
+    "file": "theme.html"
+  }
+}

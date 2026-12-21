@@ -18,7 +18,8 @@ import {
   MousePointerClick,
   NotepadText,
   Package,
-  Palette
+  Palette,
+  Puzzle
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 
@@ -51,7 +52,8 @@ export const SIDEBAR_ICON_COMPONENTS = {
     <GatewayIcon {...props} width={size} height={size} viewBox="0 0 640 640" />
   ),
   usage: ChartColumn,
-  task_workbench: ListChecks
+  task_workbench: ListChecks,
+  openagent_plugins: Puzzle
 } satisfies Record<SidebarAppId, SidebarIconComponent>
 
 const RESOURCE_ICON_COMPONENTS = {

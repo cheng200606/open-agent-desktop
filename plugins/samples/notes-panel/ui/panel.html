@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root { color-scheme: light dark; }
+      body {
+        margin: 0;
+        padding: 12px;
+        font: 13px/1.5 system-ui, -apple-system, 'Segoe UI', sans-serif;
+        background: transparent;
+        color: CanvasText;
+      }
+      textarea {
+        width: 100%;
+        box-sizing: border-box;
+        min-height: 76px;
+        resize: vertical;
+        border: 1px solid GrayText;
+        border-radius: 8px;
+        padding: 8px;
+        background: transparent;
+        color: inherit;
+      }
+      button {
+        margin-top: 8px;
+        border: 1px solid GrayText;
+        border-radius: 8px;
+        padding: 6px 10px;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      pre { white-space: pre-wrap; margin: 8px 0 0; font-size: 12px; opacity: 0.85; }
+    </style>
+  </head>
+  <body>
+    <textarea id="note" placeholder="在这里写一条便签（内容只保存在当前 iframe 内）"></textarea>
+    <button id="ping" type="button">测试受限桥接</button>
+    <pre id="status">等待测试</pre>
+    <script>
+      const status = document.getElementById('status')
+      const pending = new Map()
+      let seq = 0
+      window.addEventListener('message', (event) => {
+        const data = event.data
+        if (!data || data.source !== 'openagent-host' || data.type !== 'bridge-response') return
+        const resolve = pending.get(data.requestId)
+        if (resolve) {
+          pending.delete(data.requestId)
+          resolve(data)
+        }
+      })
+      document.getElementById('ping').addEventListener('click', () => {
+        const requestId = `req-${++seq}`
+        status.textContent = '正在请求宿主…'
+        new Promise((resolve) => {
+          pending.set(requestId, resolve)
+          window.parent.postMessage(
+            { source: 'openagent-plugin-ui', type: 'bridge-call', requestId, method: 'ping', params: {} },
+            '*'
+          )
+          setTimeout(() => {
+            if (pending.delete(requestId)) resolve({ ok: false, error: '宿主未响应' })
+          }, 2000)
+        }).then((response) => {
+          status.textContent = response.ok
+            ? `桥接正常：${response.result.pluginId}（${response.result.timestamp}）`
+            : `桥接失败：${response.error || 'unknown'}`
+        })
+      })
+    </script>
+  </body>
+</html>

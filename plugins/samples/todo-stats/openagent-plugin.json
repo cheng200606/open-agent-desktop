@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "todo-stats",
+  "name": "待办统计",
+  "version": "0.1.0",
+  "description": "统计 Markdown 待办数量，并在任务成功后记录一条工作流日志。",
+  "kind": "tool",
+  "runtime": "js",
+  "entry": "index.mjs",
+  "tools": [
+    {
+      "name": "count_todos",
+      "description": "统计文本中的未完成与已完成待办项",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } }
+      }
+    }
+  ],
+  "triggers": ["task.completed"]
+}

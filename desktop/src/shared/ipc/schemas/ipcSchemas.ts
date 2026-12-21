@@ -35,6 +35,7 @@ import { type NavigationEventSchemas, navigationRequestSchemas } from './navigat
 import { type NotificationEventSchemas, notificationRequestSchemas } from './notification'
 import { nutstoreRequestSchemas } from './nutstore'
 import { oauthRequestSchemas } from './oauth'
+import { openAgentPluginsRequestSchemas } from './openAgentPlugins'
 import { openclawRequestSchemas } from './openclaw'
 import { ovmsRequestSchemas } from './ovms'
 import { pdfjsRequestSchemas } from './pdfjs'
@@ -106,6 +107,7 @@ export const ipcRequestSchemas = {
   ...notificationRequestSchemas,
   ...nutstoreRequestSchemas,
   ...oauthRequestSchemas,
+  ...openAgentPluginsRequestSchemas,
   ...openclawRequestSchemas,
   ...ovmsRequestSchemas,
   ...pdfjsRequestSchemas,

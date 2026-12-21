@@ -79,6 +79,40 @@ describe('TaskWorkbenchPanel — happy path & approval', () => {
     expect(screen.getByTestId('task-stop')).toBeDisabled()
   })
 
+  it('shows a restart notice when an approval was re-issued after restart revalidation', () => {
+    const events = happyEvents()
+      .slice(0, 12)
+      .map((event) =>
+        event.type === 'approval.requested'
+          ? { ...event, payload: { ...event.payload, reason: 'restart_revalidation' as const } }
+          : event
+      )
+
+    render(<TaskWorkbenchPanel initialTask={replayInitialRecord({ scenario: 'happy' })} initialEvents={events} />)
+
+    const notice = screen.getByTestId('approval-restart-notice')
+    expect(notice).toHaveTextContent('旧批准已失效')
+    expect(notice).toHaveTextContent('重新核对下方差异与哈希')
+  })
+
+  it('keeps history viewable but disables every action when readOnly (feature flag off)', () => {
+    render(
+      <TaskWorkbenchPanel
+        readOnly
+        initialTask={replayInitialRecord({ scenario: 'happy' })}
+        initialEvents={happyEvents().slice(0, 12)}
+      />
+    )
+
+    expect(screen.getByTestId('task-workbench')).toHaveAttribute('data-readonly', 'true')
+    expect(screen.getByLabelText('任务内容')).toBeDisabled()
+    expect(screen.getByTestId('task-send')).toBeDisabled()
+    expect(screen.getByTestId('task-stop')).toBeDisabled()
+    expect(screen.getByRole('button', { name: '批准写入' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '拒绝写入' })).toBeDisabled()
+    expect(screen.getByTestId('approval-content')).toHaveTextContent('a.md: Check invoice 842')
+  })
+
   it('shows approval details, focuses approve, calls onApprove, then reveals artifact after success', async () => {
     const events = happyEvents()
     const user = userEvent.setup()
@@ -106,6 +140,7 @@ describe('TaskWorkbenchPanel — happy path & approval', () => {
     expect(screen.queryByTestId('task-artifact')).not.toBeInTheDocument()
 
     const dialog = screen.getByRole('dialog', { name: '写入审批' })
+    expect(within(dialog).queryByTestId('approval-restart-notice')).not.toBeInTheDocument()
     expect(dialog).toHaveAttribute('data-approval-id', 'approval-replay-task-1-1')
     expect(within(dialog).getByTestId('approval-target-path')).toHaveTextContent('report.md')
     expect(within(dialog).getByTestId('approval-base')).toHaveTextContent('新建')

@@ -183,6 +183,7 @@ export const SIDEBAR_FAVORITES = [
   'api_gateway',
   'usage',
   'task_workbench',
+  'openagent_plugins',
   'openclaw'
 ] as const
 

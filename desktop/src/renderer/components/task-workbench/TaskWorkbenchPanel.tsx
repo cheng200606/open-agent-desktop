@@ -56,6 +56,8 @@ export interface TaskWorkbenchPanelProps {
   readonly createRequestId?: () => string
   /** Optional externally owned hook instance (for hosts that push events live). */
   readonly controller?: UseTaskWorkbenchResult
+  /** Feature-flag off mode: only viewing history is allowed; every action is disabled. */
+  readonly readOnly?: boolean
   readonly className?: string
 }
 
@@ -366,11 +368,15 @@ const DIFF_LINE_CLASSES: Record<DiffLineKind, string> = {
 
 function ApprovalCard({
   approval,
+  restartRevalidation = false,
+  readOnly = false,
   onApprove,
   onReject,
   approveButtonRef
 }: {
   readonly approval: TaskApprovalRequest
+  readonly restartRevalidation?: boolean
+  readonly readOnly?: boolean
   readonly onApprove: () => void
   readonly onReject: () => void
   readonly approveButtonRef: RefObject<HTMLButtonElement | null>
@@ -398,6 +404,14 @@ function ApprovalCard({
       </header>
 
       <div className="flex min-w-0 flex-col gap-3 px-4 py-3">
+        {restartRevalidation ? (
+          <p
+            data-testid="approval-restart-notice"
+            role="status"
+            className="rounded-xl border border-warning-border bg-warning-subtle px-3 py-2 text-xs leading-relaxed text-warning-subtle-foreground">
+            应用重启后已重新核对磁盘与来源文件，旧批准已失效。请重新核对下方差异与哈希后再批准。
+          </p>
+        ) : null}
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
           <dt className="font-medium text-muted-foreground">目标路径</dt>
           <dd data-testid="approval-target-path" className="min-w-0 font-mono break-all">
@@ -466,10 +480,11 @@ function ApprovalCard({
       </div>
 
       <footer className="sticky bottom-0 flex items-center justify-end gap-2 rounded-b-2xl border-t border-border-subtle bg-card px-4 py-3">
-        <Button ref={approveButtonRef} type="button" aria-label="批准写入" onClick={onApprove}>
+        {readOnly ? <span className="mr-auto text-xs text-muted-foreground">只读历史：功能开关已关闭，不能写入。</span> : null}
+        <Button ref={approveButtonRef} type="button" aria-label="批准写入" onClick={onApprove} disabled={readOnly}>
           批准
         </Button>
-        <Button type="button" variant="outline" aria-label="拒绝写入" onClick={onReject}>
+        <Button type="button" variant="outline" aria-label="拒绝写入" onClick={onReject} disabled={readOnly}>
           拒绝
         </Button>
       </footer>
@@ -622,11 +637,12 @@ export function TaskWorkbenchPanel({
   onSelectHistory,
   createRequestId,
   controller,
+  readOnly = false,
   className
 }: TaskWorkbenchPanelProps) {
   const internal = useTaskWorkbench({ initialTask, initialEvents })
   const api = controller ?? internal
-  const { task, timeline, pendingApproval, isTerminal, missingSeqs } = api
+  const { task, timeline, pendingApproval, pendingApprovalReason, isTerminal, missingSeqs } = api
 
   const inputId = useId()
   const [prompt, setPrompt] = useState('')
@@ -650,9 +666,10 @@ export function TaskWorkbenchPanel({
   }, [prompt])
 
   const taskInProgress = task != null && !isTerminal
-  const stopDisabled = !task || isTerminal || task.state === 'cancelling'
+  const stopDisabled = readOnly || !task || isTerminal || task.state === 'cancelling'
 
   const handleSubmit = () => {
+    if (readOnly) return
     const text = prompt.trim()
     if (!text || taskInProgress) return
     const requestId = activeRequestIdRef.current ?? (createRequestId ? createRequestId() : generateRequestId())
@@ -723,6 +740,7 @@ export function TaskWorkbenchPanel({
   return (
     <div
       data-testid="task-workbench"
+      data-readonly={readOnly ? 'true' : 'false'}
       className={cx(
         'oad-tw-shell overflow-hidden rounded-2xl border border-border-subtle bg-background text-foreground',
         className
@@ -802,6 +820,8 @@ export function TaskWorkbenchPanel({
           {pendingApproval && task ? (
             <ApprovalCard
               approval={pendingApproval}
+              restartRevalidation={pendingApprovalReason === 'restart_revalidation'}
+              readOnly={readOnly}
               onApprove={handleApprove}
               onReject={handleReject}
               approveButtonRef={approveButtonRef}
@@ -831,8 +851,9 @@ export function TaskWorkbenchPanel({
                 aria-label="任务内容"
                 rows={1}
                 className="max-h-48 min-h-10 w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-foreground placeholder:text-foreground-tertiary"
-                placeholder="描述要生成或整理的 Markdown 报告…"
+                placeholder={readOnly ? '只读历史模式：请选择历史任务查看' : '描述要生成或整理的 Markdown 报告…'}
                 value={prompt}
+                disabled={readOnly}
                 onChange={(event) => setPrompt(event.target.value)}
                 onKeyDown={handleComposerKeyDown}
                 onCompositionStart={() => {
@@ -871,7 +892,7 @@ export function TaskWorkbenchPanel({
                     size="icon"
                     aria-label="发送任务"
                     data-testid="task-send"
-                    disabled={prompt.trim().length === 0 || taskInProgress}
+                    disabled={readOnly || prompt.trim().length === 0 || taskInProgress}
                     className="rounded-full">
                     <SendIcon />
                   </Button>

@@ -27,6 +27,8 @@ export interface UseTaskWorkbenchResult {
   readonly timeline: readonly TaskTimelineEntry[]
   /** Current approval awaiting a decision; hidden after the approvalId was decided. */
   readonly pendingApproval: TaskApprovalRequest | null
+  /** Why the current approval was requested (e.g. restart revalidation). */
+  readonly pendingApprovalReason: 'restart_revalidation' | null
   /** Local approval decisions keyed by approvalId, so the same request never re-opens. */
   readonly approvalDecisions: Readonly<Record<string, boolean>>
   readonly isTerminal: boolean
@@ -138,6 +140,21 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
     return approval
   }, [task, state.decisions])
 
+  const pendingApprovalReason = useMemo(() => {
+    if (!pendingApproval) return null
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]
+      if (
+        event.type === 'approval.requested' &&
+        event.payload.approval.approvalId === pendingApproval.approvalId &&
+        event.payload.reason === 'restart_revalidation'
+      ) {
+        return 'restart_revalidation' as const
+      }
+    }
+    return null
+  }, [events, pendingApproval])
+
   const missingSeqs = useMemo(() => {
     if (!task || state.received.length === 0 || isTerminalTaskState(task.state)) return []
     const receivedSeqs = new Set(state.received.filter((event) => event.taskId === task.id).map((event) => event.seq))
@@ -190,6 +207,7 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
     events,
     timeline,
     pendingApproval,
+    pendingApprovalReason,
     approvalDecisions: state.decisions,
     isTerminal: task ? isTerminalTaskState(task.state) : false,
     missingSeqs,

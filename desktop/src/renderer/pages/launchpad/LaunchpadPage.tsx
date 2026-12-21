@@ -70,7 +70,8 @@ const APP_ICON_SOURCES: Record<SidebarAppId, string> = {
   notes: notesIcon,
   api_gateway: apiGatewayIcon,
   usage: usageIcon,
-  task_workbench: usageIcon
+  task_workbench: usageIcon,
+  openagent_plugins: usageIcon
 }
 
 function useLabelOverflow(text: string) {

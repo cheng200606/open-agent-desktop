@@ -22,6 +22,7 @@ const routeTitleKeys: Record<string, string> = {
   '/app/notes': 'title.notes',
   '/app/api-gateway': 'code.api_gateway.title',
   '/app/usage': 'settings.usage.title',
+  '/app/openagent-plugins': 'title.openagent_plugins',
   '/app/release-notes': 'settings.about.releases.title',
   '/settings': 'title.settings'
 }

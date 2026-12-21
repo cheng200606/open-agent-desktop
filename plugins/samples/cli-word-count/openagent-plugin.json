@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "cli-word-count",
+  "name": "CLI 字数统计",
+  "version": "0.1.0",
+  "description": "通过 stdio JSON-RPC 接入的独立 CLI 插件示例。",
+  "kind": "tool",
+  "runtime": "cli",
+  "entry": "cli.mjs",
+  "tools": [
+    {
+      "name": "word_count",
+      "description": "统计文本的字符数与行数",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "text": { "type": "string" } }
+      }
+    }
+  ]
+}

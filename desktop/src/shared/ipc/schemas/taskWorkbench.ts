@@ -12,11 +12,79 @@ import { defineRoute } from '../define'
 
 const runtimeSchema = z.custom<TaskRuntimeId>((value) => value === 'hermes' || value === 'dsh')
 
+export interface TaskWorkbenchHermesStatus {
+  /** Whether a Hermes installation was found anywhere on this machine. */
+  readonly detected: boolean
+  readonly windowsDetected: boolean
+  readonly windowsPath?: string
+  readonly windowsVersion?: string
+  /** Hermes inside WSL (required for the verified bwrap sandbox). */
+  readonly wslReady: boolean
+  readonly wslDetail: string
+}
+
+export interface TaskWorkbenchIsolationCheck {
+  readonly name: string
+  readonly ok: boolean
+  readonly detail?: string
+}
+
+export interface TaskWorkbenchIsolationStatus {
+  readonly status: 'passed' | 'failed' | 'unchecked'
+  readonly backend: 'wsl-bwrap'
+  readonly message: string
+  readonly checks: readonly TaskWorkbenchIsolationCheck[]
+}
+
+/** Public (secret-free) Hermes connection settings shown in the wizard. */
+export interface TaskWorkbenchHermesConfig {
+  readonly gatewayUrl: string
+  readonly model: string
+  readonly wslDistro: string
+  readonly wslWorkspaceRoot: string
+  readonly relayPythonPath: string
+  readonly hasApiKey: boolean
+  readonly apiKeySource: 'saved' | 'env' | 'none'
+}
+
 export interface TaskWorkbenchInfo {
   readonly featureFlagEnabled: boolean
-  readonly mode: 'replay' | 'disabled'
+  readonly mode: 'replay' | 'hermes' | 'disabled'
   /** Human readable explanation shown in the workbench banner. */
   readonly reason: string
+  readonly config?: TaskWorkbenchHermesConfig
+  readonly hermes?: TaskWorkbenchHermesStatus
+  readonly isolation?: TaskWorkbenchIsolationStatus
+}
+
+export interface TaskWorkbenchConfigInput {
+  readonly gatewayUrl: string
+  readonly model: string
+  readonly wslDistro: string
+  readonly wslWorkspaceRoot: string
+  readonly relayPythonPath?: string
+  /** Omit or leave empty to keep the stored key; never returned back to the renderer. */
+  readonly apiKey?: string
+}
+
+export interface TaskWorkbenchConnectionTestInput {
+  readonly gatewayUrl?: string
+  readonly model?: string
+  readonly wslDistro?: string
+  readonly wslWorkspaceRoot?: string
+  readonly relayPythonPath?: string
+  readonly apiKey?: string
+}
+
+export interface TaskWorkbenchConnectionTestResult {
+  readonly ok: boolean
+  readonly gatewayOk: boolean
+  readonly gatewayStatus?: number
+  readonly gatewayMessage: string
+  readonly sandboxOk: boolean
+  readonly sandboxMessage: string
+  readonly relayPythonOk: boolean
+  readonly relayPythonPath: string
 }
 
 export interface TaskWorkbenchTaskView {
@@ -105,6 +173,36 @@ export const taskWorkbenchRequestSchemas = {
   'task_workbench.list': defineRoute({
     input: z.void(),
     output: z.custom<TaskRecord[]>()
+  }),
+  'task_workbench.save_config': defineRoute({
+    input: z
+      .object({
+        gatewayUrl: z.string().min(1),
+        model: z.string().min(1),
+        wslDistro: z.string().min(1),
+        wslWorkspaceRoot: z.string().min(1),
+        relayPythonPath: z.string().optional(),
+        apiKey: z.string().optional()
+      })
+      .strict(),
+    output: z.custom<TaskWorkbenchInfo>()
+  }),
+  'task_workbench.test_connection': defineRoute({
+    input: z
+      .object({
+        gatewayUrl: z.string().min(1).optional(),
+        model: z.string().min(1).optional(),
+        wslDistro: z.string().min(1).optional(),
+        wslWorkspaceRoot: z.string().min(1).optional(),
+        relayPythonPath: z.string().optional(),
+        apiKey: z.string().optional()
+      })
+      .strict(),
+    output: z.custom<TaskWorkbenchConnectionTestResult>()
+  }),
+  'task_workbench.check_isolation': defineRoute({
+    input: z.void(),
+    output: z.custom<TaskWorkbenchInfo>()
   })
 } as const
 

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "retro-grain-theme",
+  "name": "复古颗粒",
+  "version": "0.1.0",
+  "description": "低饱和胶片颗粒、轻微扫描线与暗角，静态低开销，可随时关闭恢复默认。",
+  "kind": "theme",
+  "theme": {
+    "title": "复古颗粒",
+    "file": "theme.html"
+  }
+}

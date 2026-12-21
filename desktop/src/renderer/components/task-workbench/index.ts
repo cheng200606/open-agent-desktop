@@ -27,3 +27,4 @@ export { useTaskWorkbench, type UseTaskWorkbenchOptions, type UseTaskWorkbenchRe
 export { TaskWorkbenchPanel, type TaskWorkbenchPanelProps } from './TaskWorkbenchPanel'
 export { TaskHistoryList, toTaskHistoryItem, type TaskHistoryItem, type TaskHistoryListProps } from './TaskHistoryList'
 export { TaskWorkbenchPreview, type TaskWorkbenchPreviewProps } from './TaskWorkbenchPreview'
+export { TaskWorkbenchHermesSettings } from './TaskWorkbenchHermesSettings'
