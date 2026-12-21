@@ -1,10 +1,13 @@
+import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { spawn } from 'node:child_process'
 
 import { describe, expect, it } from 'vitest'
 
+// oxlint-disable-next-line no-restricted-imports -- The real Hermes acceptance test installs and executes an actual JavaScript plugin.
+import { OpenAgentPluginRuntime } from '../../plugins/pluginRuntime'
+import { buildTaskPrompt } from '../taskWorkbenchService'
 import {
   cleanupOrphanedSandboxes,
   detectWslHermes,
@@ -12,7 +15,6 @@ import {
   runIsolationProbe,
   wslExec
 } from '../wslHermesSandbox'
-import { buildTaskPrompt } from '../taskWorkbenchService'
 import { WslHermesTaskTransport } from '../wslHermesTransport'
 
 const enabled = process.env.RUN_WSL_HERMES_E2E === '1'
@@ -46,7 +48,10 @@ describe.skipIf(!enabled)('WSL Hermes integration (manual)', () => {
     await prepareSandboxWorkDir({
       wslDistro: 'Ubuntu',
       wslWorkspaceRoot: root,
-      tag, profileDir, windowsInputsDir: inputs, hermesConfigJson: '{}'
+      tag,
+      profileDir,
+      windowsInputsDir: inputs,
+      hermesConfigJson: '{}'
     })
 
     // Spawn a tagged shell with a background child so cleanup has to reach the whole process tree.
@@ -87,6 +92,95 @@ describe.skipIf(!enabled)('WSL Hermes integration (manual)', () => {
     const remains = await wslExec({ distro: 'Ubuntu', args: ['/usr/bin/test', '-d', staleDir], timeoutMs: 10_000 })
     expect(remains.code).not.toBe(0)
   }, 60_000)
+
+  it('registers and invokes an explicitly read-only plugin tool in a real Hermes session', async () => {
+    const root = path.resolve(process.cwd(), '..', '.m1', `wsl-plugin-e2e-${Date.now()}`)
+    const staging = path.join(root, 'staging')
+    const inputsDir = path.join(staging, 'inputs')
+    const source = path.join(root, 'plugin-source')
+    fs.mkdirSync(inputsDir, { recursive: true })
+    fs.mkdirSync(source, { recursive: true })
+    fs.writeFileSync(path.join(inputsDir, 'a.md'), '- [ ] Check invoice 842\n', 'utf8')
+    fs.writeFileSync(
+      path.join(source, 'openagent-plugin.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        id: 'acceptance',
+        name: 'Hermes acceptance fixture',
+        version: '1.0.0',
+        kind: 'tool',
+        runtime: 'js',
+        entry: 'index.mjs',
+        tools: [
+          {
+            name: 'marker',
+            description: 'Returns a fixed marker for the Hermes MCP integration check',
+            taskCallable: true,
+            readOnly: true,
+            inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+          },
+          { name: 'private', description: 'Not exposed to tasks', taskCallable: false, readOnly: true }
+        ]
+      }),
+      'utf8'
+    )
+    fs.writeFileSync(
+      path.join(source, 'index.mjs'),
+      `let logger = () => {}
+      export function activate({ log }) { logger = log }
+      export const tools = {
+        marker: () => {
+          logger('T17-MCP-CALLED')
+          return { marker: 'T17-MCP-PLUGIN-OK' }
+        },
+        private: () => ({ secret: 'not-visible' })
+      }`,
+      'utf8'
+    )
+    const runtime = new OpenAgentPluginRuntime({ baseDir: path.join(root, 'plugin-runtime') })
+    await runtime.setDeveloperMode(true)
+    await runtime.install(source)
+    await runtime.setEnabled('acceptance', true)
+    const transport = new WslHermesTaskTransport({
+      resolveSettings: () => ({
+        gatewayUrl: GATEWAY,
+        model: MODEL,
+        wslDistro: 'Ubuntu',
+        wslWorkspaceRoot: '/opt/openagent/work',
+        relayPythonPath: PYTHON,
+        apiKey: '',
+        apiKeySource: 'none'
+      }),
+      profileDir: root,
+      env: process.env,
+      pluginRuntime: runtime
+    })
+    const session = await transport.startSession({
+      runtime: 'hermes',
+      model: MODEL,
+      cwd: staging,
+      projectId: 'wsl-plugin-e2e',
+      configVersion: '1',
+      outputName: 'report.md'
+    })
+    const toolEvents: string[] = []
+    try {
+      await session.sendTurn(
+        'This is a tool integration check. Find the available MCP tool whose description says it returns a fixed marker for the Hermes MCP integration check. Use tool_describe first if needed. Call that MCP tool exactly once with an empty object. Do not use file tools and do not create any file. After it returns, reply with only the exact marker value from the result.',
+        (event) => {
+          if (event.tool) toolEvents.push(event.summary)
+          console.log('PLUGIN EVENT', event.kind, event.tool ?? '', event.summary)
+        }
+      )
+      const pluginLogs = await runtime.getLogs('acceptance')
+      expect(pluginLogs.lines.filter((line) => line.includes('T17-MCP-CALLED'))).toHaveLength(1)
+      expect(toolEvents.some((summary) => summary.includes('openagent_accep'))).toBe(true)
+      expect(toolEvents.some((summary) => summary.includes('not-visible'))).toBe(false)
+    } finally {
+      await session.close()
+      await runtime.stopAll()
+    }
+  }, 180_000)
 
   it('runs one real Hermes ACP turn in the WSL sandbox through the Python relay', async () => {
     const root = path.resolve(process.cwd(), '..', '.m1', `wsl-e2e-${Date.now()}`)

@@ -147,34 +147,69 @@ export function sandboxArgs(workDir: string, tag: string): string[] {
   return [
     ...RUNTIME_MOUNTS.flatMap((mount) => ['--ro-bind', mount, mount]),
     ...['bin', 'lib', 'lib64'].flatMap((name) => ['--symlink', 'usr/' + name, '/' + name]),
-    '--dir', '/mnt',
-    '--dev', '/dev',
-    '--proc', '/proc',
-    '--tmpfs', '/tmp',
-    '--bind', workDir, '/work',
-    '--ro-bind', task + '/inputs', '/work/inputs',
-    '--ro-bind', task + '/config.yaml', '/work/.hermes/config.yaml',
-    '--remount-ro', '/',
-    '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--die-with-parent', '--new-session',
-    '--cap-drop', 'ALL',
-    '--chdir', '/work',
+    '--dir',
+    '/mnt',
+    '--dev',
+    '/dev',
+    '--proc',
+    '/proc',
+    '--tmpfs',
+    '/tmp',
+    '--bind',
+    workDir,
+    '/work',
+    '--ro-bind',
+    task + '/inputs',
+    '/work/inputs',
+    '--ro-bind',
+    task + '/config.yaml',
+    '/work/.hermes/config.yaml',
+    '--remount-ro',
+    '/',
+    '--unshare-pid',
+    '--unshare-ipc',
+    '--unshare-uts',
+    '--die-with-parent',
+    '--new-session',
+    '--cap-drop',
+    'ALL',
+    '--chdir',
+    '/work',
     '--clearenv',
-    '--setenv', 'PATH', '/usr/bin:/bin',
-    '--setenv', 'LANG', 'C.UTF-8',
-    '--setenv', 'HOME', '/work',
-    '--setenv', 'HERMES_HOME', '/work/.hermes',
-    '--setenv', 'TMPDIR', '/work/.tmp',
-    '--setenv', 'PYTHONUTF8', '1',
-    '--setenv', 'PYTHONDONTWRITEBYTECODE', '1',
-    '--setenv', 'PYTHONPATH', WSL_HERMES_PYTHONPATH,
-    '--setenv', 'NO_PROXY', 'localhost,127.0.0.1,172.16.0.0/12',
-    '--setenv', 'OPENAGENT_TASK_TAG', tag
+    '--setenv',
+    'PATH',
+    '/usr/bin:/bin',
+    '--setenv',
+    'LANG',
+    'C.UTF-8',
+    '--setenv',
+    'HOME',
+    '/work',
+    '--setenv',
+    'HERMES_HOME',
+    '/work/.hermes',
+    '--setenv',
+    'TMPDIR',
+    '/work/.tmp',
+    '--setenv',
+    'PYTHONUTF8',
+    '1',
+    '--setenv',
+    'PYTHONDONTWRITEBYTECODE',
+    '1',
+    '--setenv',
+    'PYTHONPATH',
+    WSL_HERMES_PYTHONPATH,
+    '--setenv',
+    'NO_PROXY',
+    'localhost,127.0.0.1,172.16.0.0/12',
+    '--setenv',
+    'OPENAGENT_TASK_TAG',
+    tag
   ]
 }
 
-export async function detectWslHermes(config: {
-  wslDistro: string
-}): Promise<{ ok: boolean; detail: string }> {
+export async function detectWslHermes(config: { wslDistro: string }): Promise<{ ok: boolean; detail: string }> {
   const script = `set -eu
 command -v ${WSL_BWRAP} >/dev/null 2>&1 || { echo BWRAP_MISSING; exit 11; }
 [ -d ${shellQuote(WSL_HERMES_SRC)} ] || { echo HERMES_SRC_MISSING; exit 12; }
@@ -204,9 +239,23 @@ echo OK
   return { ok: false, detail }
 }
 
+export async function detectWslTaskPluginSupport(config: {
+  wslDistro: string
+}): Promise<{ ok: boolean; detail: string }> {
+  const script = `PYTHONPATH=${shellQuote(WSL_HERMES_PYTHONPATH)} ${WSL_PYTHON} -c 'import mcp; from mcp.server.stdio import stdio_server' >/dev/null 2>&1`
+  const result = await runWslScript(config.wslDistro, script, { timeoutMs: 15_000 })
+  return result.code === 0
+    ? { ok: true, detail: 'Hermes MCP SDK 可用' }
+    : {
+        ok: false,
+        detail: `WSL Hermes 缺少 Python MCP SDK（需要 Hermes 锁定的 mcp==2.3.0），无法注册任务插件${result.timedOut ? '；检测超时' : ''}`
+      }
+}
+
 export async function getWslHostIp(distro: string, signal?: AbortSignal): Promise<string | null> {
   const result = await runWslScript(distro, `ip route show default 2>/dev/null | awk 'NR==1{print $3}'`, {
-    timeoutMs: 8_000, signal
+    timeoutMs: 8_000,
+    signal
   })
   const candidate = result.stdout
     .split(/\r?\n/)
@@ -259,10 +308,20 @@ run_check host_files_hidden /bin/sh -c '[ ! -e /etc/passwd ] && [ ! -e /work/lin
 run_check readonly_config_blocked not_cmd /bin/sh -c 'echo bad > /work/.hermes/config.yaml'
 run_check runtime_import /usr/bin/python3 -c 'import acp_adapter.entry'
 `
-  const result = await filesystem(distro, {
-    op: 'probe', root, tag, sentinel, config: '{}', profile: 'probe', probe,
-    command: [WSL_BWRAP, ...sandboxArgs(task + '/work', tag), '/bin/sh', '-s']
-  }, { timeoutMs: 25_000 })
+  const result = await filesystem(
+    distro,
+    {
+      op: 'probe',
+      root,
+      tag,
+      sentinel,
+      config: '{}',
+      profile: 'probe',
+      probe,
+      command: [WSL_BWRAP, ...sandboxArgs(task + '/work', tag), '/bin/sh', '-s']
+    },
+    { timeoutMs: 25_000 }
+  )
   const checks: TaskWorkbenchIsolationCheck[] = []
   for (const line of result.stdout.split(/\r?\n/)) {
     const match = /^CHECK ([a-z_]+) (ok|fail)\s*$/.exec(line.trim())
@@ -304,10 +363,18 @@ export async function prepareSandboxWorkDir(options: {
   if (!TAG_PATTERN.test(options.tag)) throw new Error('Invalid sandbox tag')
   const workDir = root + '/' + options.tag + '/work'
   const inputsWslPath = windowsPathToWsl(options.windowsInputsDir)
-  const result = await filesystem(options.wslDistro, {
-    op: 'prepare', root, tag: options.tag, profile: profileId(options.profileDir),
-    inputs: inputsWslPath, config: options.hermesConfigJson
-  }, { timeoutMs: 25_000, signal: options.signal })
+  const result = await filesystem(
+    options.wslDistro,
+    {
+      op: 'prepare',
+      root,
+      tag: options.tag,
+      profile: profileId(options.profileDir),
+      inputs: inputsWslPath,
+      config: options.hermesConfigJson
+    },
+    { timeoutMs: 25_000, signal: options.signal }
+  )
   if (result.code !== 0 || !result.stdout.includes('PREPARED')) {
     throw new Error('Failed to prepare Hermes staging directory (exit ' + result.code + ')')
   }
@@ -321,18 +388,32 @@ export async function readSandboxFile(options: {
   signal?: AbortSignal
 }): Promise<string | null> {
   if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.md$/i.test(options.fileName)) throw new Error('Invalid sandbox file name')
-  const result = await filesystem(options.wslDistro, {
-    op: 'read', workDir: options.workDir, fileName: options.fileName, limit: MAX_DRAFT_BYTES
-  }, { timeoutMs: 10_000, maxOutputBytes: MAX_DRAFT_BYTES, signal: options.signal })
+  const result = await filesystem(
+    options.wslDistro,
+    {
+      op: 'read',
+      workDir: options.workDir,
+      fileName: options.fileName,
+      limit: MAX_DRAFT_BYTES
+    },
+    { timeoutMs: 10_000, maxOutputBytes: MAX_DRAFT_BYTES, signal: options.signal }
+  )
   if (result.code === 44) return null
   if (result.code !== 0) throw new Error('Could not safely read the draft file (exit ' + result.code + ')')
   return result.stdout
 }
 
 async function cleanup(distro: string, root: string, profileDir: string, tag?: string): Promise<void> {
-  const result = await filesystem(distro, {
-    op: 'cleanup', root: sandboxRoot(root), profile: profileId(profileDir), tag
-  }, { timeoutMs: 15_000 })
+  const result = await filesystem(
+    distro,
+    {
+      op: 'cleanup',
+      root: sandboxRoot(root),
+      profile: profileId(profileDir),
+      tag
+    },
+    { timeoutMs: 15_000 }
+  )
   if (result.code !== 0) throw new Error('Hermes workspace cleanup failed (exit ' + result.code + ')')
 }
 
@@ -366,7 +447,19 @@ export async function probeUrlFromWsl(options: {
   timeoutMs?: number
 }): Promise<{ status: number | null; detail: string }> {
   // wsl.exe expands literal `*` against the Windows cwd, so clear proxy env via `env -i` instead of `--noproxy *`.
-  const args = ['/usr/bin/env', '-i', 'PATH=/usr/bin:/bin', '/usr/bin/curl', '-sS', '-m', '8', '-o', '/dev/null', '-w', '%{http_code}']
+  const args = [
+    '/usr/bin/env',
+    '-i',
+    'PATH=/usr/bin:/bin',
+    '/usr/bin/curl',
+    '-sS',
+    '-m',
+    '8',
+    '-o',
+    '/dev/null',
+    '-w',
+    '%{http_code}'
+  ]
   args.push(options.url)
   const result = await wslExec({
     distro: options.wslDistro,

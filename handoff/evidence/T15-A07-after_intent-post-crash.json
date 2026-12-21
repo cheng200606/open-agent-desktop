@@ -1,0 +1,31 @@
+{
+  "taskId": "0455fb58-ec13-4a40-ba14-91ad82ce5f0b",
+  "workspace": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\oad-a07-after_intent-BBBJR2",
+  "observedAtMs": 1797836787348,
+  "markerStat": {
+    "birthtimeMs": 1797836787349.4272,
+    "mtimeMs": 1797836787349.4272
+  },
+  "phase": "after_intent",
+  "code": 91,
+  "pid": 43480,
+  "processType": "browser",
+  "execPath": "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\desktop\\node_modules\\.pnpm\\electron@45.8.2_supports-color@8.1.1\\node_modules\\electron\\dist\\electron.exe",
+  "termination": "process.abort",
+  "reportExists": false,
+  "reportContent": null,
+  "files": [
+    "a.md",
+    "b.md"
+  ],
+  "crashedPidAlive": false,
+  "electronProcessesAfterExit": [],
+  "reportExistsAfterExit": false,
+  "reportStatAfterExit": null,
+  "reportContentAfterExit": null,
+  "filesAfterExit": [
+    ".a07-after_intent.json",
+    "a.md",
+    "b.md"
+  ]
+}

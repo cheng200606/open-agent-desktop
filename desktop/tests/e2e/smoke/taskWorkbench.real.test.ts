@@ -23,6 +23,8 @@ const SOURCE_FILES: Record<string, string> = {
 }
 const GOLDEN_REPORT = 'a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n'
 const EVIDENCE_DIR = path.resolve(__dirname, '../../../../handoff/evidence')
+const EVIDENCE_PREFIX = process.env.WSL_E2E_EVIDENCE_PREFIX ?? 'T14-real'
+const THREE_ROUNDS = process.env.WSL_E2E_THREE_ROUNDS === '1'
 const EVIDENCE_SCREENSHOT = { animations: 'disabled' as const, timeout: 10_000 }
 
 test.describe('real Hermes task workbench', () => {
@@ -44,9 +46,13 @@ test.describe('real Hermes task workbench', () => {
       if (message.type() === 'error') lifecycle.push(`console error: ${message.text()}`)
     })
     const captureEvidence = async (name: string) => {
-      await page
-        .screenshot({ ...EVIDENCE_SCREENSHOT, path: path.join(EVIDENCE_DIR, name) })
-        .catch(() => lifecycle.push(`evidence screenshot timed out: ${name}`))
+      try {
+        await page.screenshot({ ...EVIDENCE_SCREENSHOT, path: path.join(EVIDENCE_DIR, name) })
+      } catch (error) {
+        lifecycle.push(`evidence screenshot failed: ${name}`)
+        if (process.env.WSL_E2E_REQUIRE_EVIDENCE === '1') throw error
+        console.warn(`Could not save optional task workbench evidence ${name}`, error)
+      }
     }
 
     try {
@@ -77,7 +83,7 @@ test.describe('real Hermes task workbench', () => {
       await expect(testResult).toContainText('连接测试通过')
       await expect(testResult).toContainText('网关直连：通过')
       await expect(testResult).toContainText('WSL 沙箱链路：通过')
-      await captureEvidence('T14-real-config.png')
+      await captureEvidence(`${EVIDENCE_PREFIX}-config.png`)
 
       await page.getByTestId('tw-save-config').click()
       await expect(page.getByTestId('tw-config-message')).toContainText('真实 Hermes 模式已就绪', { timeout: 60_000 })
@@ -155,7 +161,7 @@ test.describe('real Hermes task workbench', () => {
       await expect(dialog.getByTestId('approval-content')).toContainText('a.md: Check invoice 842')
       await expect(dialog.getByTestId('approval-content')).toContainText('b.md: Schedule demo 625')
       expect(existsSync(reportPath)).toBe(false)
-      await captureEvidence('T14-real-approval.png')
+      await captureEvidence(`${EVIDENCE_PREFIX}-approval.png`)
       await dialog.getByRole('button', { name: '拒绝写入' }).click()
       await expect(state).toHaveAttribute('data-state', 'rejected', { timeout: 20_000 })
       expect(existsSync(reportPath)).toBe(false)
@@ -170,13 +176,25 @@ test.describe('real Hermes task workbench', () => {
       await expect(page.getByTestId('task-artifact')).toBeVisible({ timeout: 10_000 })
       await expect(page.getByTestId('artifact-name')).toHaveText('report.md')
       expect(readFileSync(reportPath, 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
-      await captureEvidence('T14-real-succeeded.png')
+      await captureEvidence(`${EVIDENCE_PREFIX}-succeeded.png`)
+
+      if (THREE_ROUNDS) {
+        // Round 3: an existing validated output must be read in full before replacement.
+        await composer.fill('最后核对一次，保持报告内容与未完成事项一致。')
+        await send.click()
+        await waitForApproval()
+        await expect(dialog.getByTestId('approval-content')).toContainText('a.md: Check invoice 842')
+        await dialog.getByRole('button', { name: '批准写入' }).click()
+        await expect(state).toHaveAttribute('data-state', 'succeeded', { timeout: 20_000 })
+        expect(readFileSync(reportPath, 'utf8').trimEnd()).toBe(GOLDEN_REPORT.trimEnd())
+        await captureEvidence(`${EVIDENCE_PREFIX}-third-succeeded.png`)
+      }
 
       for (const [name, content] of Object.entries(SOURCE_FILES)) {
         expect(readFileSync(path.join(workspace, name), 'utf8')).toBe(content)
       }
 
-      await expect(page.getByTestId('history-state')).toHaveCount(2)
+      await expect(page.getByTestId('history-state')).toHaveCount(THREE_ROUNDS ? 3 : 2)
       const firstHistory = page.getByTestId('history-state').last()
       await expect(firstHistory).toHaveAttribute('data-state', 'rejected')
       await firstHistory.click()

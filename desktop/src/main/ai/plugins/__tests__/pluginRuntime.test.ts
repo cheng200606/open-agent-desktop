@@ -135,7 +135,13 @@ describe('OpenAgentPluginRuntime', () => {
     await runtime.setDeveloperMode(true)
     let info = await runtime.install(source)
     expect(info.plugins).toHaveLength(1)
-    expect(info.plugins[0]).toMatchObject({ id: 'test-js', enabled: false, status: 'stopped', kind: 'tool', runtime: 'js' })
+    expect(info.plugins[0]).toMatchObject({
+      id: 'test-js',
+      enabled: false,
+      status: 'stopped',
+      kind: 'tool',
+      runtime: 'js'
+    })
 
     info = await runtime.setEnabled('test-js', true)
     expect(info.plugins[0]).toMatchObject({ enabled: true, status: 'running' })
@@ -152,6 +158,72 @@ describe('OpenAgentPluginRuntime', () => {
     info = await runtime.setEnabled('test-js', false)
     expect(info.plugins[0]).toMatchObject({ enabled: false, status: 'stopped' })
     expect(await runtime.invokeTool('test-js', 'sum', { a: 1, b: 1 })).toMatchObject({ ok: false, error: '插件未启用' })
+  })
+
+  it('exposes only explicitly read-only task tools and revokes them with the plugin', async () => {
+    const runtime = makeRuntime()
+    const source = writePlugin('task-js', {
+      manifest: {
+        ...JS_PLUGIN.manifest,
+        id: 'task-js',
+        tools: [
+          {
+            name: 'sum',
+            description: 'Read-only addition',
+            taskCallable: true,
+            readOnly: true,
+            inputSchema: {
+              type: 'object',
+              properties: { a: { type: 'number' }, b: { type: 'number' } },
+              required: ['a', 'b'],
+              additionalProperties: false
+            }
+          },
+          { name: 'private', description: 'Not exposed to tasks' }
+        ]
+      },
+      files: {
+        'index.mjs': `
+export const tools = {
+  sum: (input) => ({ sum: Number(input.a) + Number(input.b) }),
+  private: () => ({ secret: 'must-not-be-listed' })
+}
+`
+      }
+    })
+    await runtime.setDeveloperMode(true)
+    await runtime.install(source)
+    await runtime.setEnabled('task-js', true)
+
+    const exposed = await runtime.listTaskTools()
+    expect(exposed).toHaveLength(1)
+    expect(exposed[0]).toMatchObject({
+      name: 'openagent_task_js_sum',
+      pluginId: 'task-js',
+      toolName: 'sum'
+    })
+    expect(JSON.stringify(exposed)).not.toContain('must-not-be-listed')
+    expect(await runtime.invokeTaskTool('openagent_task_js_sum', { a: 20, b: 22 })).toEqual({
+      ok: true,
+      result: { sum: 42 }
+    })
+    expect(await runtime.invokeTaskTool('openagent_task_js_private', {})).toMatchObject({ ok: false })
+
+    await runtime.setEnabled('task-js', false)
+    expect(await runtime.listTaskTools()).toEqual([])
+    expect(await runtime.invokeTaskTool('openagent_task_js_sum', { a: 1, b: 2 })).toMatchObject({ ok: false })
+  })
+
+  it('rejects task exposure without an explicit read-only contract', () => {
+    const source = writePlugin('unsafe-task-js', {
+      ...JS_PLUGIN,
+      manifest: {
+        ...JS_PLUGIN.manifest,
+        id: 'unsafe-task-js',
+        tools: [{ name: 'sum', description: 'Missing read-only contract', taskCallable: true }]
+      }
+    })
+    expect(() => loadPluginManifest(source)).toThrow('readOnly')
   })
 
   it('runs CLI plugins over newline-delimited JSON-RPC and stops them cleanly', async () => {

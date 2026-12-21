@@ -19,6 +19,7 @@ import {
   type OpenAgentPluginStatus,
   type OpenAgentPluginToolDescriptor,
   type OpenAgentPluginToolResult,
+  type OpenAgentTaskToolDescriptor,
   type OpenAgentPluginUiBundle,
   type OpenAgentPluginView,
   type OpenAgentPluginsInfo
@@ -270,8 +271,8 @@ export class OpenAgentPluginRuntime {
       ...(manifest?.ui ? { uiTitle: manifest.ui.title } : {}),
       ...(manifest?.theme ? { uiTitle: manifest.theme.title } : {}),
       enabled: record.enabled,
-      status: record.loadError ? 'error' : record.handle?.status ?? record.status,
-      ...(record.lastError ?? record.loadError ? { lastError: record.lastError ?? record.loadError } : {}),
+      status: record.loadError ? 'error' : (record.handle?.status ?? record.status),
+      ...((record.lastError ?? record.loadError) ? { lastError: record.lastError ?? record.loadError } : {}),
       installedAt: record.installedAt
     }
   }
@@ -305,7 +306,10 @@ export class OpenAgentPluginRuntime {
       }
       if (record.enabled) {
         record.enabled = false
-        this.state.plugins[record.id] = { ...(this.state.plugins[record.id] ?? { installedAt: record.installedAt }), enabled: false }
+        this.state.plugins[record.id] = {
+          ...(this.state.plugins[record.id] ?? { installedAt: record.installedAt }),
+          enabled: false
+        }
       }
     }
     this.state.developerMode = false
@@ -382,6 +386,50 @@ export class OpenAgentPluginRuntime {
     await this.ensureInitialized()
     if (!this.records.has(id)) throw new Error('插件不存在')
     return { pluginId: id, lines: [...(this.logs.get(id) ?? [])] }
+  }
+
+  /**
+   * Returns only explicitly task-enabled, read-only tools. The public name is
+   * namespaced so two plugins cannot silently shadow each other or built-ins.
+   */
+  async listTaskTools(): Promise<readonly OpenAgentTaskToolDescriptor[]> {
+    const info = await this.getInfo()
+    if (!info.developerMode) return []
+    const tools: OpenAgentTaskToolDescriptor[] = []
+    const publicNames = new Set<string>()
+    for (const plugin of info.plugins) {
+      if (!plugin.enabled || plugin.kind !== 'tool') continue
+      for (const tool of plugin.tools) {
+        if (tool.taskCallable !== true || tool.readOnly !== true) continue
+        const publicName = `openagent_${plugin.id.replaceAll('-', '_')}_${tool.name.replaceAll('-', '_')}`.toLowerCase()
+        if (publicNames.has(publicName)) throw new Error(`插件任务工具名称冲突：${publicName}`)
+        publicNames.add(publicName)
+        tools.push({
+          name: publicName,
+          pluginId: plugin.id,
+          toolName: tool.name,
+          description: tool.description || `${plugin.name}：${tool.name}`,
+          inputSchema: tool.inputSchema ?? { type: 'object', properties: {}, additionalProperties: false }
+        })
+      }
+    }
+    return tools
+  }
+
+  /** Resolves the public name again on every call so disable/uninstall takes effect immediately. */
+  async invokeTaskTool(publicName: string, input: unknown): Promise<OpenAgentPluginToolResult> {
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      return { ok: false, error: '插件工具参数必须是 JSON 对象' }
+    }
+    try {
+      const encoded = JSON.stringify(input)
+      if (encoded.length > 64 * 1024) return { ok: false, error: '插件工具参数超过 64 KiB 限制' }
+    } catch {
+      return { ok: false, error: '插件工具参数不是可序列化的 JSON' }
+    }
+    const descriptor = (await this.listTaskTools()).find((tool) => tool.name === publicName)
+    if (!descriptor) return { ok: false, error: '工具未开放给当前任务' }
+    return this.invokeTool(descriptor.pluginId, descriptor.toolName, input)
   }
 
   async invokeTool(pluginId: string, toolName: string, input: unknown): Promise<OpenAgentPluginToolResult> {

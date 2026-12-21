@@ -1,0 +1,39 @@
+{
+  "gateway": "http://127.0.0.1:8787/v1",
+  "model": "deepseek-v4.1-flash",
+  "cases": [
+    {
+      "case": "stop_during_session_creation",
+      "outcome": "cancelled",
+      "elapsedMs": 21,
+      "finalSeq": 5,
+      "reportWritten": false,
+      "remainingProcesses": 0
+    },
+    {
+      "case": "stop_during_tool_execution",
+      "outcome": "cancelled",
+      "elapsedMs": 529,
+      "finalSeq": 10,
+      "reportWritten": false,
+      "remainingProcesses": 0
+    },
+    {
+      "case": "stop_while_awaiting_approval",
+      "outcome": "cancelled",
+      "elapsedMs": 21,
+      "finalSeq": 19,
+      "reportWritten": false,
+      "remainingProcesses": 0
+    },
+    {
+      "case": "real_process_kill",
+      "outcome": "failed",
+      "errorCode": "process_exited",
+      "killedTags": 1,
+      "killedProcesses": 3,
+      "reportWritten": false,
+      "remainingProcesses": 0
+    }
+  ]
+}

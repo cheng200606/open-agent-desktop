@@ -72,15 +72,16 @@ pwsh -NoProfile -File .\Start-M0.ps1
 
 ## M1 实测与选型
 
-[实测报告](m1/REPORT.md) · [复测说明](m1/README.md) · [逐轮结果](m1/results.json)。M2 首选 Hermes + WorkBuddy，保留 DSH 适配器。已在 Cherry ACP 层验证，正式桌面审批与真实工作区权限仍待验收。
+[实测报告](m1/REPORT.md) · [复测说明](m1/README.md) · [逐轮结果](m1/results.json)。M2 首选 Hermes + WorkBuddy，保留 DSH 适配器作为代码参考。M1 的 ACP 层结论已在后续正式桌面、审批与隔离工作区中继续验收，当前状态见下文与 `handoff/ACCEPTANCE.md`。
 
 ## M2 实测与当前状态（2026-12-21）
 
-**结论：T12–T14 真实 Hermes 文件任务闭环已在本地模型网关下通过，可作为内部 v0.1；T15 WorkBuddy 外部网关连续三轮待授权运行，不宣称已通过，也不宣称已正式发布。**
+**结论：真实 Hermes 文件任务、写入审批、独立校验、历史回看、重启重批、本地插件管理及显式只读任务插件桥已形成更新的内部 v0.1；本地 Qwen 与已获授权的 WorkBuddy 云端模型均有真实验收。尚未正式发布，也不宣称全部规划完成。**
 
-- 已落地配置向导（Hermes 检测、测试连接、保存、一键安装入口、重新检测）与 WSL+bwrap 隔离：7 项探针通过才开放真实目录；孤儿进程树/目录清理有独立实测。见 `handoff/status/T12.md`、`T13.md`。
-- **真实 Electron + 真实 WSL Hermes + 本地 Qwen 网关（`127.0.0.1:18541/v1`）**：拒绝写入不落盘；批准后 `report.md` 与黄金三行一致、输入不变、历史可回看；关闭并重启 Electron 后旧批准失效、审批卡显示重新核对提示、新 `approvalId` 重新批准成功；`CS_TASK_WORKBENCH=0` 时回原聊天、任务页只读。见 `handoff/status/T14.md` 与 `handoff/evidence/T14-*.png`。
-- 最终回归：全量 `pnpm lint` 0 errors / 0 warnings，`typecheck:node` / `typecheck:web` / `typecheck:e2e` 与 `electron-vite build` 均通过；聚焦测试为主进程及 ACP 桥 118 passed / 8 skipped、共享 reducer 9 passed、聊天/工作台/插件页 6 files / 93 passed。最终构建确定性 Electron 回放 1 passed（18.0s），真实 Hermes 双轮 1 passed（2.1m）；真实重启重批见 `handoff/status/T14b.md`。见 `handoff/ACCEPTANCE.md`。
-- **内部 v0.1 已交付（2026-12-21）**：新增本地插件系统（T16–T18：manifest、JS worker / CLI JSON-RPC、默认关闭的开发者模式、管理页、动态侧边栏、iframe bridge、示例与真实 Electron E2E）、5 个可选主题样例（T21 部分，含液态玻璃 / 柔光粒子 / 复古颗粒 / 科幻光标）以及 DSH 产品面清理（T22，任务工作台只用 Hermes，DSH 仅保留代码参考）。插件单测 8 passed，渲染测试 73 passed，`typecheck:node` / `typecheck:web` exit 0，真实 Electron 插件 E2E 1 passed（17.2s）；证据见 `handoff/status/T16.md`–`T18.md`、`T21.md`、`T22.md`、`handoff/evidence/T18-plugins-page.png` 与完整交付说明 `handoff/RELEASE-v0.1.md`。
-- **仍待办**：T15 WorkBuddy 外部网关三轮（需明确授权）、T17 的 Hermes 会话内工具/技能注册、T19/T20 的完整品牌视觉/图标/token/组件记录与多主题、窄窗、性能走查、P2 记忆与技能、P3 后续编排。A09 只读 MCP stdio 配置导入、真实子进程调用和桌面聊天结果展示已通过真实 Electron 验收；脚本化模型仅发起工具请求，不等于外部真实模型验收。会话内文件任务入口与右侧审阅区已实现。回放模式仍明确标注「合成回放模式」，不得当作真实运行时或真实隔离证据。
+- **配置与隔离**：Hermes 检测、连接测试、保存/重新检测和安装入口已落地；真实目录只在 WSL + bwrap 边界探针全部通过后开放。孤儿进程树与陈旧目录清理有真实测试。见 `handoff/status/T12.md`、`T13.md`。
+- **真实文件闭环**：本地 Qwen 的拒绝、批准、校验、历史、重启重批与开关只读通过；WorkBuddy `deepseek-v4.1-flash` 的真实 Electron 连续三轮（拒绝、批准、已有报告再批准）及真实重启重批通过。报告与黄金内容一致、输入不变，证据见 `handoff/status/T14.md`、`T15.md` 和 `handoff/evidence/T15-workbuddy-*.png`。
+- **本地插件系统**：支持 JS Worker / CLI JSON-RPC、沙箱 UI iframe、主题叠加层、动态侧边栏和 `task.completed` 工作流；开发者模式默认关闭。T17 新增每任务只读 MCP 桥，只有 `taskCallable + readOnly` 的已启用工具才会暴露，调用时实时核对撤销状态；真实 JS 插件已经 WSL/Hermes + WorkBuddy 实际调用。见 `handoff/status/T16.md`–`T18.md`。
+- **界面与主题**：会话内文件任务入口、执行时间线、来源哈希、统一 diff、右侧审阅区、窄容器回流、历史搜索及 OpenAgent 展示名已实现；另有 5 个可选主题样例。DSH 不进入当前任务产品路径，仅保留代码参考。见 `handoff/status/T19.md`–`T22.md`。
+- **本轮真实验证**：A06 真实停止/强杀矩阵 2 passed（55.13s），三种停止均无残留或意外提交，强杀后分类为 `process_exited`；T17 主进程聚焦回归 40 passed，真实 WSL 隔离 5 passed，真实 Hermes/JS 插件/WorkBuddy 4 passed（39.60s）；WorkBuddy 真实 GUI 三轮 1 passed（1.2m，严格证据模式），真实重启 1 passed（51.1s）。全量 `pnpm lint` 0 errors / 0 warnings，三组 typecheck、`electron-vite build` 与 `docs:check` 均通过；完整命令与未测范围见 `handoff/ACCEPTANCE.md`。
+- **仍待办**：A07 的提交中崩溃恢复矩阵；插件桥长时并发与完整 GUI 停用专项；A11/T19–T21 的完整 light/dark、窄窗、多主题、品牌资产和性能基线；P2 记忆与技能、P3 后续编排。未运行全量上游单测，Windows 符号链接 EPERM 两项为已知边界。回放模式始终标注「合成回放模式」，不作为真实运行时证据。
 

@@ -1,0 +1,37 @@
+{
+  "taskId": "4f142345-a142-46c5-a517-8185417bf9bd",
+  "workspace": "C:\\Users\\Lenovo\\AppData\\Local\\Temp\\oad-a07-after_rename-tPLqTc",
+  "observedAtMs": 1797836856256,
+  "markerStat": {
+    "birthtimeMs": 1797836856257.7302,
+    "mtimeMs": 1797836856257.7302
+  },
+  "phase": "after_rename",
+  "code": 94,
+  "pid": 51412,
+  "processType": "browser",
+  "execPath": "D:\\ProfessionalSoftware\\Project\\Open Agent Desktop\\desktop\\node_modules\\.pnpm\\electron@45.8.2_supports-color@8.1.1\\node_modules\\electron\\dist\\electron.exe",
+  "termination": "process.abort",
+  "reportExists": true,
+  "reportContent": "a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n",
+  "files": [
+    "a.md",
+    "b.md",
+    "report.md"
+  ],
+  "crashedPidAlive": false,
+  "electronProcessesAfterExit": [],
+  "reportExistsAfterExit": true,
+  "reportStatAfterExit": {
+    "birthtimeMs": 1797836856247.5464,
+    "mtimeMs": 1797836856247.5464,
+    "bytes": 71
+  },
+  "reportContentAfterExit": "a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n",
+  "filesAfterExit": [
+    ".a07-after_rename.json",
+    "a.md",
+    "b.md",
+    "report.md"
+  ]
+}

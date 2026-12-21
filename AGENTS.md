@@ -2,7 +2,7 @@
 
 Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看到执行进度，审批写入，可随时停止，最终打开经过校验的成果。桌面端以 Cherry Studio 为唯一代码基线（`desktop/` 是 CherryHQ/cherry-studio 的独立 Git 工作副本，分支 `feature/task-workbench`，基线提交 `cf5e95e7`），通过 ACP 接入 Hermes 和 DeepSeek Harness 作为可替换执行器。
 
-当前进度：M0/M1 已完成；M2 的 Hermes 文件任务、写入审批、独立校验、历史回看、重启重新审批及本地插件管理已形成内部 v0.1，本地 Qwen 真实闭环已通过。外部 WorkBuddy 连续验收、真实进程级故障注入、Hermes 会话内插件注册和完整视觉/性能走查仍有明确余项。详见 [README.md](README.md)、[handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md)、[handoff/RELEASE-v0.1.md](handoff/RELEASE-v0.1.md)。
+当前进度：M0/M1 已完成；M2 的 Hermes 文件任务、写入审批、独立校验、历史回看、重启重新审批、本地插件管理及显式只读任务插件桥已形成内部 v0.1。本地 Qwen 与已获用户授权的 WorkBuddy `deepseek-v4.1-flash` 均通过真实闭环，WorkBuddy 连续三轮与真实重启恢复已验收。真实进程级故障注入、插件桥长时压力和完整视觉/性能走查仍有明确余项。详见 [README.md](README.md)、[handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md)、[handoff/RELEASE-v0.1.md](handoff/RELEASE-v0.1.md)。
 
 ## 目录与边界
 
@@ -29,9 +29,10 @@ Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看
 - 渲染进程只负责展示和收集决定。主进程维护任务 ID、会话 ID、工作区、执行器、事件序号与产物记录。密钥走现有凭据管理，日志只留脱敏摘要。
 - 状态机：执行中可进入等待审批或校验；成功必须有校验记录；失败、取消、中断分开显示。重启后先核对磁盘与最后一条事件，再让用户选择继续。只读请求最多自动重试两次，写入结果未知时先查证。
 - ACP 只传事件，不能限制外部进程权限。未验证越界路径、符号链接和直接写入限制的执行器不得接触真实工作区。宿主代写时审批绑定目标路径与内容摘要，内容变更后重新审批，拒绝后拦截重复申请。
+- 任务插件桥只公开同时声明 `taskCallable: true` 和 `readOnly: true` 的已启用工具；无合格工具不启动桥，调用时重新核对实时允许列表。`readOnly` 是开发者契约而非插件安全沙箱，不得因此放宽文件隔离、写入审批或独立校验。WSL Hermes 的 MCP SDK 缺失必须显式报错。
 - 第一版只做文件任务与历史回看；全桌面控制、多 Agent、插件市场、知识库同步不作为首版依赖。
 - 运行注册表在 `desktop/src/main/ai/runtime/registry.ts`，Hermes 适配器在 `desktop/packages/agent-runtime-hermes-acp/src/adapter.ts`，DSH 适配器在 `desktop/packages/agent-runtime-deepseek-harness-acp/src/adapter.ts`。核对现有事件与持久化字段，只补缺失部分。
-- 当前任务工作台产品路径只走 Hermes，DSH 仅保留代码参考。M1 曾验证 WorkBuddy `deepseek-v4.1-flash`，但本轮外部网关未获授权且未运行；本地真实验收使用 Qwen。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
+- 当前任务工作台产品路径只走 Hermes，DSH 仅保留代码参考。WorkBuddy `deepseek-v4.1-flash` 已获用户授权并通过真实连续任务与重启验收；本地 Qwen 仍可用于对照。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
 
 ## 陷阱与禁止事项
 

@@ -22,6 +22,7 @@ const SOURCE_FILES: Record<string, string> = {
 }
 const GOLDEN_REPORT = 'a.md: Check invoice 842\na.md: Review quote 317\nb.md: Schedule demo 625\n'
 const EVIDENCE_DIR = path.resolve(__dirname, '../../../../handoff/evidence')
+const EVIDENCE_PREFIX = process.env.WSL_E2E_EVIDENCE_PREFIX ?? 'T14-restart'
 
 async function waitForMainWindow(app: ElectronApplication): Promise<Page> {
   const deadline = Date.now() + 60_000
@@ -140,7 +141,7 @@ test.describe('real Hermes task workbench restart revalidation', () => {
       await expect(newDialog.getByTestId('approval-content')).toContainText('a.md: Check invoice 842')
       await expect(newDialog.getByTestId('approval-content')).toContainText('b.md: Schedule demo 625')
       expect(existsSync(path.join(workspace, 'report.md'))).toBe(false)
-      await page2.screenshot({ path: path.join(EVIDENCE_DIR, 'T14-restart-reapproval.png') })
+      await page2.screenshot({ path: path.join(EVIDENCE_DIR, `${EVIDENCE_PREFIX}-reapproval.png`) })
 
       await newDialog.getByRole('button', { name: '批准写入' }).click()
       await expect(page2.getByTestId('task-state')).toHaveAttribute('data-state', 'succeeded', { timeout: 20_000 })
@@ -150,7 +151,7 @@ test.describe('real Hermes task workbench restart revalidation', () => {
       for (const [name, content] of Object.entries(SOURCE_FILES)) {
         expect(readFileSync(path.join(workspace, name), 'utf8')).toBe(content)
       }
-      await page2.screenshot({ path: path.join(EVIDENCE_DIR, 'T14-restart-succeeded.png') })
+      await page2.screenshot({ path: path.join(EVIDENCE_DIR, `${EVIDENCE_PREFIX}-succeeded.png`) })
     } finally {
       if (app) await closeElectronApp(app).catch(() => undefined)
       rmSync(workspace, { recursive: true, force: true })

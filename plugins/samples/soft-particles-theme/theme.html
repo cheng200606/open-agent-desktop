@@ -12,21 +12,26 @@
     <script>
       const canvas = document.getElementById('c')
       const ctx = canvas.getContext('2d')
-      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const motion = matchMedia('(prefers-reduced-motion: reduce)')
+      let reduce = motion.matches
+      let pixelRatio = 1
       let width = 0
       let height = 0
       let particles = []
       let raf = 0
       function resize() {
-        width = canvas.width = Math.max(1, Math.floor(window.innerWidth * devicePixelRatio))
-        height = canvas.height = Math.max(1, Math.floor(window.innerHeight * devicePixelRatio))
+        // Cap high-DPI work: soft glow does not benefit enough from 3x/4x canvases to
+        // justify the extra fill-rate, especially while the workbench is animating.
+        pixelRatio = Math.min(Math.max(window.devicePixelRatio || 1, 1), 2)
+        width = canvas.width = Math.max(1, Math.floor(window.innerWidth * pixelRatio))
+        height = canvas.height = Math.max(1, Math.floor(window.innerHeight * pixelRatio))
         const count = Math.min(56, Math.round((window.innerWidth * window.innerHeight) / 26000))
         particles = Array.from({ length: count }, (_, index) => ({
           x: Math.random() * width,
           y: Math.random() * height,
-          vx: (Math.random() - 0.5) * 0.12 * devicePixelRatio,
-          vy: (Math.random() - 0.5) * 0.12 * devicePixelRatio,
-          r: (1.2 + Math.random() * 2.2) * devicePixelRatio,
+          vx: (Math.random() - 0.5) * 0.12 * pixelRatio,
+          vy: (Math.random() - 0.5) * 0.12 * pixelRatio,
+          r: (1.2 + Math.random() * 2.2) * pixelRatio,
           hue: 185 + (index % 5) * 12,
           phase: Math.random() * Math.PI * 2
         }))
@@ -52,13 +57,13 @@
           ctx.arc(p.x, p.y, p.r * 9, 0, Math.PI * 2)
           ctx.fill()
         }
-        ctx.lineWidth = 0.6 * devicePixelRatio
+        ctx.lineWidth = 0.6 * pixelRatio
         for (let i = 0; i < particles.length; i++) {
           for (let j = i + 1; j < particles.length; j++) {
             const a = particles[i]
             const b = particles[j]
             const distance = Math.hypot(a.x - b.x, a.y - b.y)
-            const max = 150 * devicePixelRatio
+            const max = 150 * pixelRatio
             if (distance < max) {
               ctx.strokeStyle = `rgba(150, 205, 220, ${(1 - distance / max) * 0.06})`
               ctx.beginPath()
@@ -68,20 +73,39 @@
             }
           }
         }
-        raf = requestAnimationFrame(draw)
+      }
+      function frame(now) {
+        raf = 0
+        if (reduce || document.hidden) return
+        draw(now)
+        raf = requestAnimationFrame(frame)
       }
       function start() {
         cancelAnimationFrame(raf)
+        raf = 0
+        if (document.hidden) return
         if (reduce) {
+          // A static frame preserves the visual identity without a perpetual rAF loop.
           draw(0)
         } else {
-          raf = requestAnimationFrame(draw)
+          raf = requestAnimationFrame(frame)
         }
+      }
+      function handleMotionChange(event) {
+        reduce = event.matches
+        start()
       }
       resize()
       start()
       window.addEventListener('resize', () => { resize(); start() })
-      window.addEventListener('pagehide', () => cancelAnimationFrame(raf))
+      document.addEventListener('visibilitychange', start)
+      window.addEventListener('pagehide', () => {
+        cancelAnimationFrame(raf)
+        raf = 0
+      })
+      window.addEventListener('pageshow', start)
+      if (motion.addEventListener) motion.addEventListener('change', handleMotionChange)
+      else motion.addListener(handleMotionChange)
     </script>
   </body>
 </html>

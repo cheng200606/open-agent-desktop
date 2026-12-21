@@ -20,6 +20,7 @@ import { hermesAcpAdapter } from '@cherrystudio/agent-runtime-hermes-acp'
 import { hermesCli } from '@cherrystudio/agent-runtime-hermes-acp/cli'
 import { loggerService } from '@logger'
 
+import { getOpenAgentPluginRuntime } from '../plugins/pluginRuntime'
 import {
   RuntimeBridgeError,
   type StartSessionInput,
@@ -27,10 +28,12 @@ import {
   type TaskAcpTransport,
   type RuntimeTurnEvent
 } from '../runtime/acp/taskAcpBridge'
+import { startTaskPluginBridge, type TaskPluginBridgeHandle, type TaskPluginRuntime } from './taskPluginBridge'
 import type { ResolvedHermesSettings } from './taskWorkbenchConfig'
 import { startGatewayRelay, type GatewayRelayHandle } from './wslGatewayRelay'
 import {
   cleanupSandboxWorkDir,
+  detectWslTaskPluginSupport,
   getWslHostIp,
   prepareSandboxWorkDir,
   readSandboxFile,
@@ -86,17 +89,21 @@ export interface WslHermesTransportOptions {
   readonly resolveSettings: () => ResolvedHermesSettings | Promise<ResolvedHermesSettings>
   readonly profileDir: string
   readonly env?: NodeJS.ProcessEnv
+  /** Test seam; production uses the existing developer-mode plugin singleton. */
+  readonly pluginRuntime?: TaskPluginRuntime
 }
 
 export class WslHermesTaskTransport implements TaskAcpTransport {
   private readonly resolveSettings: WslHermesTransportOptions['resolveSettings']
   private readonly profileDir: string
   private readonly env: NodeJS.ProcessEnv
+  private readonly pluginRuntime: TaskPluginRuntime
 
   constructor(options: WslHermesTransportOptions) {
     this.resolveSettings = options.resolveSettings
     this.profileDir = options.profileDir
     this.env = options.env ?? process.env
+    this.pluginRuntime = options.pluginRuntime ?? getOpenAgentPluginRuntime()
   }
 
   async startSession(input: StartSessionInput): Promise<TaskAcpSession> {
@@ -121,6 +128,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
     const expectedOutputPath = `/work/${outputName}`
 
     let relay: GatewayRelayHandle | null = null
+    let pluginBridge: TaskPluginBridgeHandle | null = null
     let workDir: string | null = null
     let child: ChildProcessWithoutNullStreams | null = null
     let client: ReturnType<typeof connectAcpStdio> | null = null
@@ -137,6 +145,11 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
     const cleanup = (): Promise<void> => {
       if (!cleanupPromise) {
         cleanupPromise = (async () => {
+          try {
+            if (pluginBridge) await pluginBridge.close()
+          } catch {
+            // ignore
+          }
           try {
             if (relay) await relay.close()
           } catch {
@@ -198,6 +211,17 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         env: this.env,
         signal
       })
+      pluginBridge = await startTaskPluginBridge({
+        runtime: this.pluginRuntime,
+        pythonPath,
+        listenHost: wslHost,
+        env: this.env,
+        signal
+      })
+      if (pluginBridge) {
+        const support = await detectWslTaskPluginSupport({ wslDistro: distro })
+        if (!support.ok) throw new RuntimeBridgeError('runtime_unavailable', support.detail)
+      }
 
       // 2. Per-session Hermes config + staged inputs inside WSL ext4.
       const hermesConfig = JSON.stringify({
@@ -350,7 +374,21 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
 
       const agent = await withTimeout(client.initialize(), 30_000, 'Hermes ACP initialize timed out', signal)
       const created = await withTimeout(
-        agent.create({ cwd: '/work', mcpServers: [] }, async () => {}),
+        agent.create(
+          {
+            cwd: '/work',
+            mcpServers: pluginBridge
+              ? [
+                  {
+                    ...pluginBridge.mcpServer,
+                    args: [...pluginBridge.mcpServer.args],
+                    env: pluginBridge.mcpServer.env.map((entry) => ({ ...entry }))
+                  }
+                ]
+              : []
+          },
+          async () => {}
+        ),
         30_000,
         'Hermes ACP session creation timed out',
         signal
