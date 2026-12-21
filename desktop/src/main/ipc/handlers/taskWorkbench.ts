@@ -1,9 +1,11 @@
+import {createHash} from 'node:crypto'
 import fs from 'node:fs'
 
-import { dialog } from 'electron'
+import { dialog, shell } from 'electron'
 
 import { getTaskWorkbenchRuntime } from '@main/ai/taskWorkbench/taskWorkbenchRuntime'
-import type { TaskRecord } from '@shared/ai/taskWorkbench'
+import {DEFAULT_OUTPUT_NAME, verifiedArtifactPath} from '@main/ai/taskWorkbench/taskWorkbenchService'
+import {isTaskWorkbenchEnabled, type TaskRecord} from '@shared/ai/taskWorkbench'
 import type { taskWorkbenchRequestSchemas } from '@shared/ipc/schemas/taskWorkbench'
 import type { IpcHandlersFor } from '@shared/ipc/types'
 
@@ -17,6 +19,12 @@ async function requireOrchestrator() {
 }
 
 export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSchemas> = {
+  'task_workbench.enabled': async () => isTaskWorkbenchEnabled(process.env),
+  'task_workbench.open_artifact': async ({taskId}) => {
+    const file = verifiedArtifactPath(getTaskWorkbenchRuntime().store,taskId)
+    const error = await shell.openPath(file)
+    if (error) throw new Error(error)
+  },
   'task_workbench.info': async () => {
     const runtime = getTaskWorkbenchRuntime()
     await runtime.ensureReady()
@@ -32,18 +40,27 @@ export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSc
   'task_workbench.scan_directory': async ({ path }) => {
     let entries: fs.Dirent[]
     try {
-      entries = fs.readdirSync(path, { withFileTypes: true })
+      entries = await fs.promises.readdir(path, { withFileTypes: true })
     } catch (error) {
       throw new Error(`无法读取目录：${(error as Error).message}`)
     }
     const inputNames = entries
-      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md'))
+      .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.md') && entry.name.toLowerCase() !== DEFAULT_OUTPUT_NAME)
       .map((entry) => entry.name)
       .sort((a, b) => a.localeCompare(b, 'en'))
     return { inputNames }
   },
-  'task_workbench.start': (input) =>
-    exposeAiError('task_workbench.start', async () => (await requireOrchestrator()).startTask(input)),
+  'task_workbench.start': ({background, ...input}) =>
+    exposeAiError('task_workbench.start', async () => {
+      const orchestrator = await requireOrchestrator()
+      const {info} = getTaskWorkbenchRuntime()
+      if (input.runtime !== 'hermes' || (info.config && input.model !== info.config.model)) {
+        throw new Error('Hermes configuration changed. Refresh the task before starting.')
+      }
+      const sourceDir = fs.realpathSync.native(input.sourceDir)
+      const workspaceId = createHash('sha256').update(sourceDir).digest('hex')
+      return orchestrator.startTask({...input,sourceDir,workspaceId}, background)
+    }),
   'task_workbench.approve': ({ taskId, expectedRevision, approvalId }) =>
     exposeAiError('task_workbench.approve', async () =>
       (await requireOrchestrator()).approve(taskId, { taskId, expectedRevision, approvalId })
@@ -56,15 +73,12 @@ export const taskWorkbenchHandlers: IpcHandlersFor<typeof taskWorkbenchRequestSc
     exposeAiError('task_workbench.stop', async () =>
       (await requireOrchestrator()).stop(taskId, { taskId, expectedRevision })
     ),
-  'task_workbench.get': async ({ taskId }) => {
+  'task_workbench.get': async ({ taskId, afterSeq = 0 }) => {
     const { store } = getTaskWorkbenchRuntime()
     const task = store.getTask(taskId)
     if (!task) return { task: null, events: [] }
-    try {
-      return { task, events: store.readEvents(taskId) }
-    } catch {
-      return { task, events: [] }
-    }
+    const events = task.lastSeq > afterSeq ? store.readEvents(taskId, afterSeq + 1) : []
+    return { task, events, targetRoot: store.getTargetRoot(taskId) }
   },
   'task_workbench.list': async (): Promise<TaskRecord[]> => {
     const { store } = getTaskWorkbenchRuntime()

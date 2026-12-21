@@ -35,6 +35,12 @@ export interface ReadonlyMcpTool {
   call(args: Record<string, unknown>): unknown
 }
 
+function requireEmptyArgs(args: Record<string, unknown>) {
+  if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).length) {
+    throw new ReadonlyMcpError('mcp_invalid_arguments', 'This tool takes no arguments', 'Retry with an empty object')
+  }
+}
+
 export function createWorkbenchPingTool(): ReadonlyMcpTool {
   return {
     descriptor: {
@@ -42,7 +48,10 @@ export function createWorkbenchPingTool(): ReadonlyMcpTool {
       description: 'Returns the fixed read-only test marker. Never modifies any resource.',
       readOnly: true
     },
-    call: () => ({ marker: READONLY_MCP_MARKER, readOnly: true })
+    call: (args) => {
+      requireEmptyArgs(args)
+      return { marker: READONLY_MCP_MARKER, readOnly: true }
+    }
   }
 }
 
@@ -53,7 +62,10 @@ export function createWorkbenchListTool(projects: () => readonly string[]): Read
       description: 'Lists project ids visible to this test server (read-only).',
       readOnly: true
     },
-    call: () => ({ projects: [...projects()] })
+    call: (args) => {
+      requireEmptyArgs(args)
+      return { projects: [...projects()] }
+    }
   }
 }
 
@@ -63,7 +75,6 @@ export interface McpCallLogEntry {
   readonly tool: string
   readonly ok: boolean
   readonly code?: McpErrorCode
-  readonly argsDigest?: string
 }
 
 export interface McpSessionContext {
@@ -80,7 +91,8 @@ const SECRET_FIELD_PATTERN = /(authorization|api[-_]?key|token|secret|password|c
 /** Deeply redacts credential-looking fields and truncates long strings. */
 export function redactMcpLog(value: unknown, maxStringLength = 120): unknown {
   if (typeof value === 'string') {
-    return value.length > maxStringLength ? `${value.slice(0, maxStringLength)}…` : value
+    const safe = redactMcpText(value)
+    return safe.length > maxStringLength ? `${safe.slice(0, maxStringLength)}…` : safe
   }
   if (Array.isArray(value)) return value.map((entry) => redactMcpLog(entry, maxStringLength))
   if (value && typeof value === 'object') {
@@ -107,17 +119,13 @@ export interface ReadonlyMcpAdapterOptions {
   readonly now?: () => string
 }
 
-/**
- * In-process MCP connection used by the Task Workbench. It models the transport
- * lifecycle (connect/disconnect/reconnect), authorization and context caching that the
- * real ACP MCP binding must respect.
- */
+/** Read-only tool policy shared with the standalone stdio server. */
 export class ReadonlyMcpAdapter {
   private connected = false
   private activeProjectId: string | undefined
   private readonly allowed: Set<string>
   private readonly tools: Map<string, ReadonlyMcpTool>
-  private readonly contexts = new Map<string, McpSessionContext>()
+  private context?: McpSessionContext
   private readonly logs: McpCallLogEntry[] = []
   private readonly now: () => string
 
@@ -129,7 +137,7 @@ export class ReadonlyMcpAdapter {
       if (!tool.descriptor.readOnly) {
         throw new ReadonlyMcpError(
           'mcp_unauthorized',
-          `Tool ${tool.descriptor.name} is not read-only`,
+          'Tool is not read-only',
           'Remove the write tool from the test server'
         )
       }
@@ -142,15 +150,17 @@ export class ReadonlyMcpAdapter {
   }
 
   connect(projectId: string): void {
-    if (!this.allowed.has(projectId)) {
+    if (!projectId || !this.allowed.has(projectId)) {
+      this.disconnect()
+      this.activeProjectId = undefined
       throw new ReadonlyMcpError(
         'mcp_unauthorized',
-        `Project ${projectId} is not allowed to use the read-only MCP test server`,
+        'Project is not allowed to use the read-only MCP test server',
         'Select an authorized test project or leave the tool disconnected'
       )
     }
     if (this.activeProjectId && this.activeProjectId !== projectId) {
-      this.contexts.clear()
+      this.context = undefined
     }
     this.connected = true
     this.activeProjectId = projectId
@@ -158,9 +168,9 @@ export class ReadonlyMcpAdapter {
 
   disconnect(): void {
     this.connected = false
+    this.context = undefined
   }
 
-  /** Simulates transport recovery; project authorization is re-checked on the next call. */
   reconnect(): void {
     if (!this.activeProjectId || !this.allowed.has(this.activeProjectId)) {
       throw new ReadonlyMcpError(
@@ -176,6 +186,18 @@ export class ReadonlyMcpAdapter {
     return [...this.tools.values()].map((tool) => tool.descriptor)
   }
 
+  private record(projectId: string, name: string, code?: McpErrorCode) {
+    // Neither model-supplied fields nor arguments are safe to store in diagnostics.
+    if (this.logs.length >= 100) this.logs.shift()
+    this.logs.push({
+      timestamp: this.now(),
+      projectId: projectId === this.activeProjectId ? '[active]' : '[other]',
+      tool: this.tools.has(name) ? name : '[unknown]',
+      ok: !code,
+      ...(code && { code })
+    })
+  }
+
   callTool(projectId: string, name: string, args: Record<string, unknown> = {}): unknown {
     const tool = this.tools.get(name)
     try {
@@ -189,38 +211,26 @@ export class ReadonlyMcpAdapter {
       if (!this.allowed.has(projectId) || (this.activeProjectId && this.activeProjectId !== projectId)) {
         throw new ReadonlyMcpError(
           'mcp_unauthorized',
-          `Project ${projectId} is not authorized for tool ${name}`,
+          'Project is not authorized for this tool',
           'Only the connected project may call this tool'
         )
       }
       if (!tool || !tool.descriptor.readOnly) {
         throw new ReadonlyMcpError(
           'mcp_unauthorized',
-          `Tool ${name} is not available (read-only allowlist)`,
+          'Tool is not available (read-only allowlist)',
           'Use workbench_ping'
         )
       }
       const result = tool.call(args)
-      this.logs.push({
-        timestamp: this.now(),
-        projectId,
-        tool: name,
-        ok: true,
-        argsDigest: JSON.stringify(redactMcpLog(args))
-      })
+      this.record(projectId, name)
       return result
     } catch (error) {
       const mcpError =
         error instanceof ReadonlyMcpError
           ? error
           : new ReadonlyMcpError('mcp_tool_not_found', 'Unexpected MCP failure', 'Inspect server state')
-      this.logs.push({
-        timestamp: this.now(),
-        projectId,
-        tool: name,
-        ok: false,
-        code: mcpError.code
-      })
+      this.record(projectId, name, mcpError.code)
       throw mcpError
     }
   }
@@ -230,24 +240,22 @@ export class ReadonlyMcpAdapter {
    * A different key invalidates every cached context so nothing crosses projects/models.
    */
   resolveContext(input: { projectId: string; runtime: string; model: string }): McpSessionContext {
-    if (!this.allowed.has(input.projectId)) {
+    if (!input.projectId || !this.allowed.has(input.projectId)) {
+      throw new ReadonlyMcpError('mcp_unauthorized', 'Project is not authorized', 'Use an authorized project')
+    }
+    if (!this.connected) {
       throw new ReadonlyMcpError(
-        'mcp_unauthorized',
-        `Project ${input.projectId} is not authorized`,
-        'Use an authorized project'
+        'mcp_disconnected',
+        'MCP test server is disconnected',
+        'Reconnect before using context'
       )
     }
-    const key = `${input.projectId}::${input.runtime}::${input.model}`
-    const existing = this.contexts.get(key)
-    if (existing) {
-      existing.callCount += 1
-      return existing
+    const key = JSON.stringify([input.projectId, input.runtime, input.model])
+    if (this.context?.key === key) {
+      this.context.callCount += 1
+      return this.context
     }
-    if (this.contexts.size > 0) {
-      // A project, runtime or model switch must never reuse another context.
-      this.contexts.clear()
-    }
-    const context: McpSessionContext = {
+    this.context = {
       key,
       projectId: input.projectId,
       runtime: input.runtime,
@@ -255,18 +263,14 @@ export class ReadonlyMcpAdapter {
       createdAt: this.now(),
       callCount: 1
     }
-    this.contexts.set(key, context)
-    return context
+    return this.context
   }
 
   getContextCount(): number {
-    return this.contexts.size
+    return this.context ? 1 : 0
   }
 
   getRedactedLogs(): McpCallLogEntry[] {
-    return this.logs.map((entry) => ({
-      ...entry,
-      ...(entry.argsDigest ? { argsDigest: String(redactMcpText(entry.argsDigest)) } : {})
-    }))
+    return this.logs.map((entry) => ({ ...entry }))
   }
 }

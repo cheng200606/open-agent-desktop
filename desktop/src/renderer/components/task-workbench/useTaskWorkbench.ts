@@ -181,9 +181,19 @@ export function useTaskWorkbench(options: UseTaskWorkbenchOptions = {}): UseTask
 
   const applyEvents = useCallback(
     (incoming: readonly TaskEvent[]) => {
-      for (const event of incoming) applyEvent(event)
+      const current=stateRef.current
+      const taskNow=deriveTask(current)
+      if(taskNow && isTerminalTaskState(taskNow.state))return
+      const seen=new Set(current.received.map(event=>event.seq))
+      const id=taskNow?.id ?? incoming[0]?.taskId
+      const added=incoming.filter(event=>{
+        if(event.taskId!==id || seen.has(event.seq) || event.seq <= (taskNow?.lastSeq ?? 0)) return false
+        seen.add(event.seq)
+        return true
+      })
+      if(added.length)commit({...current,received:[...current.received,...added]})
     },
-    [applyEvent]
+    [commit]
   )
 
   const decideApproval = useCallback(

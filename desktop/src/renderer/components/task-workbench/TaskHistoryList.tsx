@@ -32,7 +32,7 @@ export function toTaskHistoryItem(task: TaskRecord, prompt?: string): TaskHistor
     runtime: task.runtime,
     model: task.model,
     updatedAt: task.updatedAt,
-    ...(task.artifact ? { artifactName: task.artifact.name, artifactSha256: task.artifact.sha256 } : {}),
+    ...(task.state === 'succeeded' && task.artifact ? { artifactName: task.artifact.name, artifactSha256: task.artifact.sha256 } : {}),
     ...(task.error ? { errorCode: task.error.code } : {})
   }
 }

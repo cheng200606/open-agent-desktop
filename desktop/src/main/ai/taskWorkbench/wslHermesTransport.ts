@@ -29,7 +29,7 @@ import {
   prepareSandboxWorkDir,
   readSandboxFile,
   WSL_BWRAP,
-  WSL_HERMES_PYTHONPATH,
+  sandboxArgs,
   WSL_PYTHON
 } from './wslHermesSandbox'
 import { startGatewayRelay, type GatewayRelayHandle } from './wslGatewayRelay'
@@ -43,34 +43,24 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    let settled = false
-    const timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      reject(new Error(message))
-    }, ms)
-    promise.then(
-      (value) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        resolve(value)
-      },
-      (error) => {
-        if (settled) return
-        settled = true
-        clearTimeout(timer)
-        reject(error)
-      }
-    )
-  })
+async function withTimeout<T>(promise: Promise<T>, ms: number, message: string, signal?: AbortSignal): Promise<T> {
+  const timeout = AbortSignal.timeout(ms)
+  const stop = signal ? AbortSignal.any([signal, timeout]) : timeout
+  const result = Promise.withResolvers<T>()
+  const abort = () => result.reject(signal?.aborted ? signal.reason : new Error(message))
+  stop.addEventListener('abort', abort, { once: true })
+  try {
+    promise.then(result.resolve, result.reject)
+    if (stop.aborted) abort()
+    return await result.promise
+  } finally {
+    stop.removeEventListener('abort', abort)
+  }
 }
 
 function waitForChildExit(child: ChildProcessWithoutNullStreams, timeoutMs: number): Promise<void> {
   return new Promise((resolve) => {
-    if (child.exitCode != null) {
+    if (child.exitCode != null || child.signalCode != null) {
       resolve()
       return
     }
@@ -89,18 +79,18 @@ function waitForChildExit(child: ChildProcessWithoutNullStreams, timeoutMs: numb
 export interface WslHermesTransportOptions {
   /** Resolves current settings; called for each new session so edits apply without restart. */
   readonly resolveSettings: () => ResolvedHermesSettings | Promise<ResolvedHermesSettings>
-  readonly relayScriptPath: string
+  readonly profileDir: string
   readonly env?: NodeJS.ProcessEnv
 }
 
 export class WslHermesTaskTransport implements TaskAcpTransport {
   private readonly resolveSettings: WslHermesTransportOptions['resolveSettings']
-  private readonly relayScriptPath: string
+  private readonly profileDir: string
   private readonly env: NodeJS.ProcessEnv
 
   constructor(options: WslHermesTransportOptions) {
     this.resolveSettings = options.resolveSettings
-    this.relayScriptPath = options.relayScriptPath
+    this.profileDir = options.profileDir
     this.env = options.env ?? process.env
   }
 
@@ -113,7 +103,9 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
       throw new RuntimeBridgeError('unsupported_format', `不支持的输出文件名：${outputName}`)
     }
 
-    const settings = await this.resolveSettings()
+    const { signal } = input
+    signal?.throwIfAborted()
+    const settings = await withTimeout(Promise.resolve(this.resolveSettings()), 10_000, 'Hermes configuration timed out', signal)
     const distro = settings.wslDistro
     const tag = `task-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`
     const expectedOutputPath = `/work/${outputName}`
@@ -128,7 +120,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
     let closed = false
     let exited = false
     let cleanupPromise: Promise<void> | null = null
-    let stderrTail = ''
+    const sessionLifetime = new AbortController()
     let currentOnEvent: ((event: RuntimeTurnEvent) => void) | null = null
     let activeTurn = false
 
@@ -142,7 +134,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
           }
           if (workDir) {
             try {
-              await cleanupSandboxWorkDir(distro, workDir, tag)
+              await cleanupSandboxWorkDir(distro, workDir, tag, this.profileDir)
             } catch (error) {
               logger.warn('sandbox cleanup failed', error as Error)
             }
@@ -153,6 +145,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
     }
 
     const terminate = async (reason: string): Promise<void> => {
+      sessionLifetime.abort()
       if (exited && cleanupPromise) {
         await cleanup()
         return
@@ -176,32 +169,33 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
 
     try {
       // 1. Relay on Windows forwarding to the configured OpenAI-compatible gateway.
-      const pythonPath = await this.findPython(settings.relayPythonPath)
+      const pythonPath = await this.findPython(settings.relayPythonPath, signal)
       if (!pythonPath) {
         throw new RuntimeBridgeError(
           'runtime_unavailable',
           '未找到可用于 WSL 网关中继的本机 Python 3（可设置环境变量 CS_TASK_WORKBENCH_RELAY_PYTHON 或在配置中填写路径）'
         )
       }
-      relay = await startGatewayRelay({
-        pythonPath,
-        targetUrl: settings.gatewayUrl,
-        scriptPath: this.relayScriptPath,
-        env: this.env
-      })
-      const wslHost = await getWslHostIp(distro)
+      const wslHost = await getWslHostIp(distro, signal)
       if (!wslHost) {
         throw new RuntimeBridgeError('runtime_unavailable', `无法获取 WSL 发行版 ${distro} 的默认网关地址`)
       }
-      const wslBaseUrl = relay.baseUrlForWsl(wslHost)
+      relay = await startGatewayRelay({
+        pythonPath,
+        targetUrl: settings.gatewayUrl,
+        apiKey: settings.apiKey,
+        listenHost: wslHost,
+        env: this.env,
+        signal
+      })
 
       // 2. Per-session Hermes config + staged inputs inside WSL ext4.
       const hermesConfig = JSON.stringify({
         model: {
           provider: 'custom',
           default: input.model,
-          base_url: wslBaseUrl,
-          api_key: settings.apiKey || 'local',
+          base_url: relay.baseUrl,
+          api_key: 'local',
           api_mode: 'chat_completions'
         },
         platform_toolsets: { acp: ['file', 'no_mcp'] },
@@ -216,79 +210,18 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         wslWorkspaceRoot: settings.wslWorkspaceRoot,
         tag,
         windowsInputsDir: path.join(input.cwd, 'inputs'),
+        profileDir: this.profileDir,
+        signal,
         hermesConfigJson: hermesConfig
       })
       workDir = prepared.workDir
 
       // 3. Launch bwrap-confined Hermes ACP child.
-      const bwrapArgs = [
-        '--ro-bind',
-        '/',
-        '/',
-        '--dev',
-        '/dev',
-        '--proc',
-        '/proc',
-        '--tmpfs',
-        '/tmp',
-        '--tmpfs',
-        '/mnt',
-        '--tmpfs',
-        '/home',
-        '--tmpfs',
-        '/root',
-        '--bind',
-        prepared.workDir,
-        '/work',
-        '--ro-bind',
-        `${prepared.workDir}/inputs`,
-        '/work/inputs',
-        '--tmpfs',
-        settings.wslWorkspaceRoot,
-        '--unshare-pid',
-        '--unshare-ipc',
-        '--unshare-uts',
-        '--die-with-parent',
-        '--chdir',
-        '/work',
-        '--clearenv',
-        '--setenv',
-        'PATH',
-        '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
-        '--setenv',
-        'LANG',
-        'C.UTF-8',
-        '--setenv',
-        'HOME',
-        '/work',
-        '--setenv',
-        'HERMES_HOME',
-        '/work/.hermes',
-        '--setenv',
-        'TMPDIR',
-        '/work/.tmp',
-        '--setenv',
-        'PYTHONUTF8',
-        '1',
-        '--setenv',
-        'PYTHONDONTWRITEBYTECODE',
-        '1',
-        '--setenv',
-        'PYTHONPATH',
-        WSL_HERMES_PYTHONPATH,
-        '--setenv',
-        'NO_PROXY',
-        'localhost,127.0.0.1,172.16.0.0/12',
-        '--setenv',
-        'OPENAGENT_TASK_TAG',
-        tag,
-        WSL_PYTHON,
-        '-m',
-        'acp_adapter.entry'
-      ]
+      signal?.throwIfAborted()
+      const bwrapArgs = [...sandboxArgs(prepared.workDir, tag), WSL_PYTHON, '-m', 'acp_adapter.entry']
       const spawned: ChildProcessWithoutNullStreams = spawn(
         'wsl.exe',
-        ['-d', distro, '-u', 'root', '--', WSL_BWRAP, ...bwrapArgs],
+        ['-d', distro, '-u', 'root', '--exec', WSL_BWRAP, ...bwrapArgs],
         {
           env: { ...this.env, WSL_UTF8: '1' },
           windowsHide: true,
@@ -296,9 +229,8 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         }
       )
       child = spawned
-      spawned.stderr.on('data', (chunk: Buffer) => {
-        stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-4_000)
-      })
+      // ACP diagnostics can contain gateway routes or raw model data.
+      spawned.stderr.resume()
       spawned.once('error', (error) => {
         exited = true
         try {
@@ -312,7 +244,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         if (!closed) {
           try {
             client?.close(
-              new Error(`Hermes ACP process exited (code ${code ?? 'unknown'}). ${stderrTail.trim()}`.trim())
+              new Error(`Hermes ACP process exited (code ${code ?? 'unknown'})`)
             )
           } catch {
             // ignore
@@ -397,19 +329,18 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
             await waitForChildExit(child, 1_500)
           }
         },
-        report: (error) => {
-          logger.warn('acp report', error instanceof Error ? error : new Error(String(error)))
-        },
+        report: () => logger.warn('Hermes ACP protocol error'),
         callbacks: { permission: permission as never },
         events
       })
 
-      const agent = await withTimeout(client.initialize(), 30_000, 'Hermes ACP initialize timed out')
+      const agent = await withTimeout(client.initialize(), 30_000, 'Hermes ACP initialize timed out', signal)
       const created = await withTimeout(
         agent.create({ cwd: '/work', mcpServers: [] }, async () => {}),
         30_000,
-        'Hermes ACP session creation timed out'
+        'Hermes ACP session creation timed out', signal
       )
+      signal?.throwIfAborted()
       handle = created
       const sessionId = String((created as { thread?: { id?: string } }).thread?.id ?? `hermes-${tag}`)
       logger.info(`Hermes sandbox session started: ${sessionId}`)
@@ -426,7 +357,7 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
               inputId: runtimeId<'input'>(`turn-${Date.now().toString(36)}`),
               content: [{ type: 'text', text: prompt }]
             })
-            const draft = workDir ? await readSandboxFile({ wslDistro: distro, workDir, fileName: outputName }) : null
+            const draft = workDir ? await readSandboxFile({ wslDistro: distro, workDir, fileName: outputName, signal: sessionLifetime.signal }) : null
             return draft != null ? { draft } : {}
           } finally {
             activeTurn = false
@@ -435,6 +366,8 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
         },
         async cancel() {
           if (closed) return
+          closed = true
+          sessionLifetime.abort()
           const interrupt = (handle as { interrupt?: () => Promise<unknown> } | null)?.interrupt
           if (typeof interrupt === 'function') {
             try {
@@ -460,14 +393,17 @@ export class WslHermesTaskTransport implements TaskAcpTransport {
     } catch (error) {
       closed = true
       await terminate('Hermes session startup failed')
+      signal?.throwIfAborted()
       if (error instanceof RuntimeBridgeError) throw error
-      const message = error instanceof Error ? error.message : String(error)
-      throw new RuntimeBridgeError('runtime_unavailable', message)
+      if (error instanceof Error && error.message.includes('timed out')) {
+        throw new RuntimeBridgeError('start_timeout', 'Hermes startup timed out', true)
+      }
+      throw new RuntimeBridgeError('runtime_unavailable', 'Hermes sandbox session could not be started')
     }
   }
 
-  private async findPython(explicit: string): Promise<string | null> {
+  private async findPython(explicit: string, signal?: AbortSignal): Promise<string | null> {
     const { findRelayPython } = await import('./wslGatewayRelay')
-    return findRelayPython({ explicit, env: this.env })
+    return findRelayPython({ explicit, env: this.env, signal })
   }
 }

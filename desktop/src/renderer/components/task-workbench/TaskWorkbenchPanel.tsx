@@ -1,3 +1,5 @@
+import {FileCheck2, Files, PanelRightClose, PanelRightOpen, ArrowUpRight, RotateCcw, History} from 'lucide-react'
+import {useTranslation} from 'react-i18next'
 import { useEffect, useId, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode, RefObject } from 'react'
 
@@ -45,7 +47,12 @@ export interface TaskWorkbenchPanelProps {
   readonly model?: string
   readonly sessionId?: string
   readonly workspaceId?: string
-  readonly onSubmit?: (request: TaskCreateRequest) => void
+  readonly onSubmit?: (request: TaskCreateRequest) => void | Promise<boolean>
+  readonly targetRoot?: string
+  readonly taskPrompt?: string
+  readonly dataDestination?:string
+  readonly busy?:boolean
+  readonly onOpenArtifact?:(taskId:string)=>void
   readonly onApprove?: (request: TaskDecisionRequest) => void
   readonly onReject?: (request: TaskDecisionRequest) => void
   readonly onStop?: (request: TaskStopRequest) => void
@@ -367,6 +374,7 @@ const DIFF_LINE_CLASSES: Record<DiffLineKind, string> = {
 }
 
 function ApprovalCard({
+  targetRoot,
   approval,
   restartRevalidation = false,
   readOnly = false,
@@ -374,6 +382,7 @@ function ApprovalCard({
   onReject,
   approveButtonRef
 }: {
+  readonly targetRoot?:string
   readonly approval: TaskApprovalRequest
   readonly restartRevalidation?: boolean
   readonly readOnly?: boolean
@@ -381,6 +390,9 @@ function ApprovalCard({
   readonly onReject: () => void
   readonly approveButtonRef: RefObject<HTMLButtonElement | null>
 }) {
+  const {t}=useTranslation()
+  const [expanded,setExpanded]=useState(true)
+  const detailId=useId()
   const diffLines = approval.diff ? approval.diff.split(/\r?\n/) : []
   return (
     <section
@@ -390,7 +402,7 @@ function ApprovalCard({
       data-testid="approval-dialog"
       data-approval-id={approval.approvalId}
       data-tone="warning"
-      className="oad-tw-enter flex min-w-0 flex-col rounded-2xl border border-warning-border bg-card text-sm text-card-foreground shadow-sm">
+      className="flex min-w-0 flex-col rounded-2xl border border-warning-border bg-card text-sm text-card-foreground shadow-sm">
       <header className="flex items-start gap-3 rounded-t-2xl border-b border-warning-border bg-warning-subtle px-4 py-3 text-warning-subtle-foreground">
         <ShieldIcon className="mt-0.5" />
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -412,6 +424,13 @@ function ApprovalCard({
             应用重启后已重新核对磁盘与来源文件，旧批准已失效。请重新核对下方差异与哈希后再批准。
           </p>
         ) : null}
+        {targetRoot && <code data-testid="approval-target-root" className="text-xs break-all">{targetRoot}</code>}
+        <Button type="button" variant="outline" size="sm" aria-expanded={expanded} aria-controls={detailId} data-testid="tw-review-toggle" onClick={()=>setExpanded(value=>!value)}>
+          {expanded?<PanelRightClose className="size-4"/>:<PanelRightOpen className="size-4"/>}
+          {t('task_workbench.review')} · {approval.sources.length}
+        </Button>
+        <aside hidden={!expanded} id={detailId} className="oad-tw-review" data-testid="tw-review" aria-label={t('task_workbench.review')}>
+        <div className="flex min-w-0 flex-col gap-3">
         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
           <dt className="font-medium text-muted-foreground">目标路径</dt>
           <dd data-testid="approval-target-path" className="min-w-0 font-mono break-all">
@@ -477,6 +496,8 @@ function ApprovalCard({
             ))}
           </ul>
         </div>
+      </div>
+      </aside>
       </div>
 
       <footer className="sticky bottom-0 flex items-center justify-end gap-2 rounded-b-2xl border-t border-border-subtle bg-card px-4 py-3">
@@ -573,7 +594,9 @@ function TaskErrorSection({ task }: { readonly task: TaskRecord }) {
   )
 }
 
-function ArtifactSection({ task }: { readonly task: TaskRecord }) {
+function ArtifactSection({ task, onOpenArtifact, targetRoot }: Pick<TaskWorkbenchPanelProps,'onOpenArtifact'|'targetRoot'> & { readonly task: TaskRecord }) {
+  const {t}=useTranslation()
+  const [expanded,setExpanded]=useState(true)
   if (task.state !== 'succeeded' || !task.artifact) return null
   const artifact = task.artifact
   const href = resolveArtifactHref(artifact.path)
@@ -581,7 +604,7 @@ function ArtifactSection({ task }: { readonly task: TaskRecord }) {
     <section
       aria-label="产物"
       data-testid="task-artifact"
-      className="oad-tw-enter flex min-w-0 flex-col gap-2 rounded-2xl border border-success-border bg-success-subtle p-4 text-sm text-success-subtle-foreground">
+      className="flex min-w-0 flex-col gap-2 rounded-2xl border border-success-border bg-success-subtle p-4 text-sm text-success-subtle-foreground">
       <div className="flex items-center gap-2">
         <Glyph kind="done" className="size-4 text-success" />
         <h3 className="font-semibold">产物已通过校验并写入</h3>
@@ -593,13 +616,23 @@ function ArtifactSection({ task }: { readonly task: TaskRecord }) {
         {' · '}
         {formatBytes(artifact.bytes)}
       </p>
+      {onOpenArtifact && <Button type="button" variant="outline" size="sm" data-testid="tw-report-toggle" aria-expanded={expanded} onClick={()=>setExpanded(value=>!value)}>
+        <FileCheck2 className="size-4"/>{t('task_workbench.report')}
+      </Button>}
+      <aside hidden={!expanded} className="oad-tw-review" aria-label={t('task_workbench.report')}>
+      {targetRoot && <p className="mb-2 font-mono text-xs break-all" data-testid="artifact-root">{targetRoot}</p>}
       <p className="text-xs">
         SHA-256：
         <code data-testid="artifact-sha256" title={artifact.sha256} className="font-mono">
-          {shortHash(artifact.sha256)}
+          {onOpenArtifact ? artifact.sha256 : shortHash(artifact.sha256)}
         </code>
       </p>
-      {href ? (
+      </aside>
+      {onOpenArtifact ? (
+        <Button type="button" variant="outline" size="sm" data-testid="artifact-link" className="w-fit" onClick={()=>onOpenArtifact(task.id)}>
+          打开报告 <ArrowUpRight className="size-4"/>
+        </Button>
+      ) : href ? (
         <a
           href={href}
           target="_blank"
@@ -630,6 +663,11 @@ export function TaskWorkbenchPanel({
   sessionId,
   workspaceId,
   onSubmit,
+  targetRoot,
+  taskPrompt,
+  dataDestination,
+  busy=false,
+  onOpenArtifact,
   onApprove,
   onReject,
   onStop,
@@ -640,6 +678,8 @@ export function TaskWorkbenchPanel({
   readOnly = false,
   className
 }: TaskWorkbenchPanelProps) {
+  const {t}=useTranslation()
+  const [historyOpen,setHistoryOpen]=useState(true)
   const internal = useTaskWorkbench({ initialTask, initialEvents })
   const api = controller ?? internal
   const { task, timeline, pendingApproval, pendingApprovalReason, isTerminal, missingSeqs } = api
@@ -648,7 +688,7 @@ export function TaskWorkbenchPanel({
   const [prompt, setPrompt] = useState('')
   const [selectedHistoryId, setSelectedHistoryId] = useState<string | null>(null)
   const activeRequestIdRef = useRef<string | null>(null)
-  const submittedRequestIdsRef = useRef<Set<string>>(new Set())
+  const sendingRef = useRef(false)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const composingRef = useRef(false)
 
@@ -666,18 +706,16 @@ export function TaskWorkbenchPanel({
   }, [prompt])
 
   const taskInProgress = task != null && !isTerminal
-  const stopDisabled = readOnly || !task || isTerminal || task.state === 'cancelling'
+  const stopDisabled = busy || readOnly || !task || isTerminal || task.state === 'cancelling' || task.state === 'committing'
 
-  const handleSubmit = () => {
-    if (readOnly) return
+  const handleSubmit = async () => {
+    if (readOnly || busy || sendingRef.current || activeRequestIdRef.current) return
     const text = prompt.trim()
     if (!text || taskInProgress) return
-    const requestId = activeRequestIdRef.current ?? (createRequestId ? createRequestId() : generateRequestId())
-    activeRequestIdRef.current = requestId
-    // Synchronous guard: two clicks in the same tick share the requestId and only submit once.
-    if (submittedRequestIdsRef.current.has(requestId)) return
-    submittedRequestIdsRef.current.add(requestId)
-    onSubmit?.({
+    const requestId = createRequestId ? createRequestId() : generateRequestId()
+    sendingRef.current=true
+    try {
+    const result=onSubmit?.({
       requestId,
       sessionId: sessionId ?? task?.sessionId ?? 'local-session',
       workspaceId: workspaceId ?? task?.workspaceId ?? 'local-workspace',
@@ -685,7 +723,10 @@ export function TaskWorkbenchPanel({
       model,
       prompt: text
     })
-    setPrompt('')
+    if (result && !(await result)) return
+    if (!result) activeRequestIdRef.current=requestId
+    setPrompt(previous=>previous===prompt?'':previous)
+    } finally {sendingRef.current=false}
   }
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -693,7 +734,7 @@ export function TaskWorkbenchPanel({
     // IME composition confirms candidates with Enter; never submit mid-composition.
     if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return
     event.preventDefault()
-    handleSubmit()
+    void handleSubmit()
   }
 
   const handleApprove = () => {
@@ -730,7 +771,7 @@ export function TaskWorkbenchPanel({
   const approvalId = pendingApproval?.approvalId ?? null
   useEffect(() => {
     // Move keyboard focus into the approval dialog as soon as it appears.
-    if (approvalId) approveButtonRef.current?.focus()
+    if (approvalId) approveButtonRef.current?.focus({preventScroll:true})
   }, [approvalId])
 
   const stateLabel = task ? TASK_STATE_LABELS[task.state] : '尚未开始'
@@ -745,12 +786,12 @@ export function TaskWorkbenchPanel({
         'oad-tw-shell overflow-hidden rounded-2xl border border-border-subtle bg-background text-foreground',
         className
       )}>
-      {history ? (
+      {history?.length && historyOpen ? (
         <aside className="oad-tw-history-pane" aria-label="历史会话">
           <TaskHistoryList
             items={history}
             onSelect={handleSelectHistory}
-            selectedId={selectedHistoryId}
+            selectedId={controller ? task?.id : selectedHistoryId}
             className="rounded-none border-0 bg-transparent p-2"
           />
         </aside>
@@ -763,7 +804,8 @@ export function TaskWorkbenchPanel({
           data-testid="task-progress"
           className="flex min-w-0 flex-col gap-1.5 border-b border-border-subtle px-4 py-3">
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold tracking-tight">任务工作台</h2>
+            {!!history?.length && <Button type="button" variant="ghost" size="sm" aria-label="历史任务" aria-expanded={historyOpen} data-testid="tw-history-toggle" onClick={()=>setHistoryOpen(value=>!value)}><History className="size-4"/></Button>}
+            <h2 className="text-sm font-semibold tracking-tight">{t('title.task_workbench')}</h2>
             <StateBadge tone={stateTone} testId="task-state" stateAttr={task?.state ?? 'idle'}>
               {stateLabel}
             </StateBadge>
@@ -783,11 +825,11 @@ export function TaskWorkbenchPanel({
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-1">
             {task ? (
               <>
-                <p data-testid="task-state-hint" className="text-xs text-muted-foreground">
-                  {TASK_STATE_HINTS[task.state]}
+                <p role="status" data-testid="task-state-hint" className="text-xs text-muted-foreground">
+                  {task.state==='succeeded' && !task.artifact?t('task_workbench.empty'):TASK_STATE_HINTS[task.state]}
                 </p>
-                <p className="text-xs text-foreground-tertiary">
-                  任务 ID：{task.id} · 运行时：{RUNTIME_LABELS[task.runtime] ?? task.runtime} · 模型：{task.model}
+                <p title={task.id} className="truncate text-xs text-foreground-tertiary">
+                  {RUNTIME_LABELS[task.runtime] ?? task.runtime} · {task.model} · {task.id.slice(0,8)}
                 </p>
               </>
             ) : (
@@ -806,19 +848,24 @@ export function TaskWorkbenchPanel({
 
         {/* 2. Centered conversation column */}
         <div className="oad-tw-stream">
+          {taskPrompt && <div data-testid="tw-prompt" className="max-w-[85%] self-end rounded-2xl bg-muted px-4 py-2 text-sm break-words whitespace-pre-wrap">{taskPrompt}</div>}
           {!hasStreamContent ? (
             <div className="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
+              <Files aria-hidden="true" strokeWidth={1.1} className="mb-2 size-12 text-muted-foreground"/>
               <h3 className="text-lg font-semibold tracking-tight text-foreground">开始一个新任务</h3>
               <p className="max-w-md text-xs leading-relaxed text-muted-foreground">
                 在下方输入要生成或整理的 Markdown 报告，执行过程与写入审批会按顺序显示在这里。
               </p>
+              {!readOnly && <Button type="button" variant="outline" size="sm" data-testid="tw-template" className="mt-3 max-w-full whitespace-normal" onClick={()=>{setPrompt(t('task_workbench.template'));textareaRef.current?.focus()}}>{t('task_workbench.template')}<ArrowUpRight className="size-4 shrink-0"/></Button>}
             </div>
           ) : null}
 
-          <TimelineLedger entries={timeline} task={task} />
+          {(hasStreamContent || !controller) && <TimelineLedger key={task?.id} entries={timeline} task={task} />}
 
           {pendingApproval && task ? (
             <ApprovalCard
+              key={pendingApproval.approvalId}
+              targetRoot={targetRoot}
               approval={pendingApproval}
               restartRevalidation={pendingApprovalReason === 'restart_revalidation'}
               readOnly={readOnly}
@@ -830,7 +877,8 @@ export function TaskWorkbenchPanel({
 
           {task && isTerminalTaskState(task.state) ? <TaskErrorSection task={task} /> : null}
 
-          {task ? <ArtifactSection task={task} /> : null}
+          {task ? <ArtifactSection key={task.id} task={task} targetRoot={targetRoot} onOpenArtifact={onOpenArtifact}/> : null}
+          {taskPrompt && isTerminal && !readOnly && <Button type="button" variant="ghost" size="sm" disabled={!!prompt} className="w-fit" onClick={()=>{setPrompt(taskPrompt);textareaRef.current?.focus()}}><RotateCcw className="size-4"/>{t('task_workbench.again')}</Button>}
         </div>
 
         {/* 3. Bottom composer card */}
@@ -840,7 +888,7 @@ export function TaskWorkbenchPanel({
               className="flex min-w-0 flex-col gap-2 rounded-3xl border border-border bg-card p-3 text-card-foreground shadow-sm"
               onSubmit={(event) => {
                 event.preventDefault()
-                handleSubmit()
+                void handleSubmit()
               }}>
               <label htmlFor={inputId} className="sr-only">
                 任务内容
@@ -881,10 +929,10 @@ export function TaskWorkbenchPanel({
                   </span>
                 </div>
                 <p data-testid="data-destination" className="min-w-0 text-xs break-words text-foreground-tertiary">
-                  数据去向：{TASK_DATA_DESTINATION_NOTICE}
+                  数据去向：{dataDestination ?? TASK_DATA_DESTINATION_NOTICE}
                 </p>
                 <div className="ml-auto flex shrink-0 items-center gap-2">
-                  <span className="hidden text-xs text-foreground-tertiary sm:inline">
+                  <span className="hidden text-xs text-foreground-tertiary xl:inline">
                     Enter 发送 · Shift+Enter 换行
                   </span>
                   <Button
@@ -892,7 +940,7 @@ export function TaskWorkbenchPanel({
                     size="icon"
                     aria-label="发送任务"
                     data-testid="task-send"
-                    disabled={readOnly || prompt.trim().length === 0 || taskInProgress}
+                    disabled={readOnly || busy || prompt.trim().length === 0 || taskInProgress}
                     className="rounded-full">
                     <SendIcon />
                   </Button>

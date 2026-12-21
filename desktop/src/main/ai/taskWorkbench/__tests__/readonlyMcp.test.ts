@@ -23,22 +23,27 @@ describe('read-only MCP test adapter', () => {
     const adapter = makeAdapter()
     expect(() => adapter.connect('project-x')).toThrow(ReadonlyMcpError)
     adapter.connect('project-a')
-    try {
-      adapter.callTool('project-a', 'write_file')
-    } catch (error) {
-      expect(error).toBeInstanceOf(ReadonlyMcpError)
-      expect((error as ReadonlyMcpError).code).toBe('mcp_unauthorized')
-    }
-    try {
-      adapter.callTool('project-b', 'workbench_ping')
-    } catch (error) {
-      expect((error as ReadonlyMcpError).code).toBe('mcp_unauthorized')
-    }
+    const denied = expect.objectContaining({ code: 'mcp_unauthorized', retryable: false })
+    expect(() => adapter.callTool('project-a', 'write_file')).toThrow(denied)
+    expect(() => adapter.callTool('project-b', 'workbench_ping')).toThrow(denied)
+  })
+
+  it('revokes the old session when a project switch fails', () => {
+    const adapter = makeAdapter()
+    adapter.connect('project-a')
+    adapter.resolveContext({ projectId: 'project-a', runtime: 'hermes', model: 'm1' })
+    expect(() => adapter.connect('denied')).toThrow(ReadonlyMcpError)
+    expect(adapter.isConnected).toBe(false)
+    expect(adapter.getContextCount()).toBe(0)
+    expect(() => adapter.reconnect()).toThrow(ReadonlyMcpError)
+    expect(() => adapter.callTool('project-a', 'workbench_ping')).toThrow(ReadonlyMcpError)
   })
 
   it('reports a recoverable disconnect and works again after reconnect', () => {
     const adapter = makeAdapter()
     adapter.connect('project-a')
+    const context = { projectId: 'project-a', runtime: 'hermes', model: 'm1' }
+    const before = adapter.resolveContext(context)
     adapter.disconnect()
     try {
       adapter.callTool('project-a', 'workbench_ping')
@@ -51,10 +56,20 @@ describe('read-only MCP test adapter', () => {
       expect(mcpError.recovery.length).toBeGreaterThan(0)
     }
     adapter.reconnect()
+    expect(adapter.resolveContext(context)).not.toBe(before)
     expect(adapter.callTool('project-a', 'workbench_ping')).toEqual({
       marker: READONLY_MCP_MARKER,
       readOnly: true
     })
+  })
+
+  it('keeps separators in runtime and model names distinct', () => {
+    const adapter = makeAdapter()
+    adapter.connect('project-a')
+    const first = adapter.resolveContext({ projectId: 'project-a', runtime: 'hermes', model: 'local::m1' })
+    const second = adapter.resolveContext({ projectId: 'project-a', runtime: 'hermes::local', model: 'm1' })
+    expect(second).not.toBe(first)
+    expect(second.model).toBe('m1')
   })
 
   it('reuses context for the same project/runtime/model only', () => {
@@ -108,9 +123,13 @@ describe('read-only MCP test adapter', () => {
 
     const adapter = makeAdapter()
     adapter.connect('project-a')
-    adapter.callTool('project-a', 'workbench_ping', { token: 'secret-token-value', query: 'status' })
+    expect(() =>
+      adapter.callTool('project-a', 'workbench_ping', { token: 'secret-token-value', query: 'private text' })
+    ).toThrow(expect.objectContaining({ code: 'mcp_invalid_arguments' }))
+    expect(() => adapter.callTool('private project', 'private tool')).toThrow(ReadonlyMcpError)
     const logs = adapter.getRedactedLogs()
-    expect(JSON.stringify(logs)).not.toContain('secret-token-value')
+    expect(logs).toHaveLength(2)
+    expect(JSON.stringify(logs)).not.toMatch(/secret-token-value|private/)
     expect(logs.every((entry) => entry.projectId && entry.tool)).toBe(true)
   })
 })

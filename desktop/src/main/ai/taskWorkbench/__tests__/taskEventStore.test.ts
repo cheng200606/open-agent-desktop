@@ -122,7 +122,7 @@ describe('TaskEventStore', () => {
     expect(store.readEvents('task-1')).toHaveLength(6)
   })
 
-  it('reads history back after a restart and tolerates a torn trailing log line', () => {
+  it('resumes appending after a torn log tail without damaging earlier multibyte events', () => {
     store.createTask(createInput)
     const created = makeTaskEvent('task-1', 1, 'task.created', {
       requestId: 'req-1',
@@ -130,7 +130,7 @@ describe('TaskEventStore', () => {
       workspaceId: 'workspace-1',
       runtime: 'hermes',
       model: 'deepseek-v4.1-flash',
-      inputHashes: []
+      inputHashes: [{ name: '清单.md', sha256: 'f'.repeat(64) }]
     })
     store.appendEvent(created)
     store.appendEvent(stateEvent(2, 'queued', 'preparing'))
@@ -140,6 +140,97 @@ describe('TaskEventStore', () => {
     expect(restarted.readEvents('task-1').map((e) => e.seq)).toEqual([1, 2])
     expect(restarted.listTasks().map((t) => t.id)).toEqual(['task-1'])
     expect(restarted.getTask('task-1')?.state).toBe('preparing')
+    const interrupted = stateEvent(3, 'preparing', 'interrupted')
+    expect(restarted.appendEvent(interrupted).status).toBe('applied')
+
+    const next = new TaskEventStore({ baseDir })
+    expect(next.readEvents('task-1')).toEqual([created, stateEvent(2, 'queued', 'preparing'), interrupted])
+    expect(next.recoverTask('task-1')?.state).toBe('interrupted')
+  })
+
+  it('recovers a complete event that was persisted before the newline and snapshot', () => {
+    store.createTask(createInput)
+    store.appendEvent(stateEvent(1, 'queued', 'preparing'))
+    expect(store.getTask('task-1')?.state).toBe('preparing')
+    const running = stateEvent(2, 'preparing', 'running')
+    fs.appendFileSync(path.join(baseDir, 'task-1', 'events.jsonl'), JSON.stringify(running))
+    expect(store.getTask('task-1')?.state).toBe('running')
+    store.appendEvent(stateEvent(3, 'running', 'interrupted'))
+    const next = new TaskEventStore({ baseDir })
+    expect(next.readEvents('task-1').map((event) => event.seq)).toEqual([1, 2, 3])
+    expect(next.recoverTask('task-1')?.state).toBe('interrupted')
+  })
+
+  it('ignores a replaced snapshot claiming success without a corresponding event', () => {
+    store.createTask(createInput)
+    const { task } = store.appendEvent(stateEvent(1, 'queued', 'preparing'))
+    expect(store.getTask(task.id)?.state).toBe('preparing')
+    const file = path.join(baseDir, task.id, 'task.json')
+    fs.writeFileSync(file, JSON.stringify({ ...task, state: 'succeeded' }))
+    expect(store.getTask(task.id)?.state).toBe('preparing')
+    expect(store.appendEvent(stateEvent(2, 'preparing', 'interrupted')).status).toBe('applied')
+  })
+
+  it('does not let an unreadable approval interrupt recovery of another task', () => {
+    store.createTask(createInput)
+    store.createTask({ ...createInput, id: 'task-2', requestId: 'req-2' })
+    store.appendEvent(stateEvent(1, 'queued', 'preparing'))
+    store.appendEvent(stateEvent(2, 'preparing', 'running'))
+    store.appendEvent(stateEvent(3, 'running', 'validating'))
+    store.appendEvent(stateEvent(4, 'validating', 'awaitingApproval'))
+    const invalid = { ...stateEvent(5, 'awaitingApproval', 'committing'), type: 'approval.requested', payload: {} }
+    fs.appendFileSync(path.join(baseDir, 'task-1', 'events.jsonl'), JSON.stringify(invalid) + '\n')
+    const [first, second] = store.recoverAll().sort((a, b) => a.id.localeCompare(b.id))
+    expect(first).toMatchObject({ id: 'task-1', state: 'failed' })
+    expect(first.pendingApproval).toBeUndefined()
+    expect(second).toMatchObject({ id: 'task-2', state: 'queued' })
+  })
+
+  it.each(['corrupt record', 'lost log suffix'])(
+    'isolates a %s without hiding healthy tasks or allowing stale appends',
+    (failure) => {
+      store.createTask(createInput)
+      store.createTask({ ...createInput, id: 'task-2', requestId: 'req-2' })
+      store.appendEvent(stateEvent(1, 'queued', 'preparing'))
+      store.appendEvent(stateEvent(2, 'preparing', 'running'))
+      const file = path.join(baseDir, 'task-1', 'events.jsonl')
+      const broken =
+        failure === 'corrupt record'
+          ? '{broken}\n' + JSON.stringify(stateEvent(2, 'preparing', 'running')) + '\n'
+          : JSON.stringify(stateEvent(1, 'queued', 'preparing')) + '\n'
+      fs.writeFileSync(file, broken)
+      const list = store.listTasks()
+      expect(list).toContainEqual(expect.objectContaining({ id: 'task-2', state: 'queued' }))
+      expect(list).toContainEqual(
+        expect.objectContaining({
+          id: 'task-1',
+          state: 'failed',
+          error: expect.objectContaining({ code: 'internal_error' })
+        })
+      )
+      expect(() => store.appendEvent(stateEvent(3, 'running', 'validating'))).toThrow(TaskEventStoreError)
+      expect(fs.readFileSync(file, 'utf8')).toBe(broken)
+    }
+  )
+
+  it('keeps each destination available across restart after removing transient approval details', () => {
+    store.createTask(createInput)
+    store.createTask({ ...createInput, id: 'task-2', requestId: 'req-2' })
+    const target = path.join(baseDir, '已批准报告')
+    store.saveTargetRoot('task-1', target)
+    store.saveApprovalContext('task-1', {
+      sourceRoot: baseDir,
+      targetRoot: target,
+      stagingRoot: baseDir,
+      outputName: 'report.md'
+    })
+    store.clearApprovalContext('task-1')
+    const next = new TaskEventStore({ baseDir })
+    expect(next.getTargetRoot('task-1')).toBe(target)
+    expect(next.getApprovalContext('task-1')).toBeUndefined()
+    expect(next.getTargetRoot('task-2')).toBeUndefined()
+    expect(() => next.saveTargetRoot('task-2', 'relative')).toThrow(TaskEventStoreError)
+    expect(next.getTargetRoot('../task-1')).toBeUndefined()
   })
 
   it('rebuilds the snapshot from the log when the snapshot is missing or stale', () => {

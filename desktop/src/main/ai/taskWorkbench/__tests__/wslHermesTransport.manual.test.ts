@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest'
 import {
   cleanupOrphanedSandboxes,
   detectWslHermes,
+  prepareSandboxWorkDir,
   runIsolationProbe,
   wslExec
 } from '../wslHermesSandbox'
@@ -37,10 +38,16 @@ describe.skipIf(!enabled)('WSL Hermes integration (manual)', () => {
 
   it('kills orphaned sandbox process trees and removes stale task directories', async () => {
     const root = '/opt/openagent/work'
-    const tag = `task-orphan${randomUUID().replace(/-/g, '').slice(0, 10)}`
-    const staleDir = `${root}/${tag}`
-    const mk = await wslExec({ distro: 'Ubuntu', args: ['/bin/mkdir', '-p', staleDir], timeoutMs: 10_000 })
-    expect(mk.code).toBe(0)
+    const tag = 'task-' + randomUUID().replaceAll('-', '').slice(0, 16)
+    const staleDir = root + '/' + tag
+    const profileDir = path.resolve(process.cwd(), '..', '.m1', 'orphan-' + tag)
+    const inputs = path.join(profileDir, 'inputs')
+    fs.mkdirSync(inputs, { recursive: true })
+    await prepareSandboxWorkDir({
+      wslDistro: 'Ubuntu',
+      wslWorkspaceRoot: root,
+      tag, profileDir, windowsInputsDir: inputs, hermesConfigJson: '{}'
+    })
 
     // Spawn a tagged shell with a background child so cleanup has to reach the whole process tree.
     const orphan = spawn(
@@ -62,7 +69,7 @@ describe.skipIf(!enabled)('WSL Hermes integration (manual)', () => {
     const exited = new Promise<number | null>((resolve) => orphan.once('exit', (code) => resolve(code)))
     await new Promise((resolve) => setTimeout(resolve, 1_200))
 
-    await cleanupOrphanedSandboxes({ wslDistro: 'Ubuntu', wslWorkspaceRoot: root })
+    await cleanupOrphanedSandboxes({ wslDistro: 'Ubuntu', wslWorkspaceRoot: root, profileDir })
 
     const exitCode = await Promise.race([
       exited,
@@ -104,7 +111,7 @@ describe.skipIf(!enabled)('WSL Hermes integration (manual)', () => {
         apiKey: '',
         apiKeySource: 'none'
       }),
-      relayScriptPath: path.join(root, 'relay', 'gateway-relay.py'),
+      profileDir: root,
       env: process.env
     })
     const session = await transport.startSession({

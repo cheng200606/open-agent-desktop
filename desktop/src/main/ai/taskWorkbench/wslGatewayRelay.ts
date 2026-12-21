@@ -1,270 +1,174 @@
 /**
- * Windows-side HTTP relay used by Hermes inside WSL.
- *
- * WSL cannot reach services bound to Windows 127.0.0.1, and Electron/Node listeners are
- * blocked by the host firewall on this machine. A small standard-library Python process
- * is used instead because Python already has an inbound allow rule. The relay binds an
- * ephemeral port and only serves a random per-session secret path prefix.
+ * One Python relay per session, on the WSL-facing Windows interface. The
+ * upstream credential stays in the relay and never enters the guest.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
-import fs from 'node:fs'
-import path from 'node:path'
+import { isIPv4 } from 'node:net'
 
 const RELAY_SCRIPT = String.raw`
-import argparse, http.client, json, sys, threading
+import http.client, json, sys, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-    prefix = ""
-    target_url = None
-    lock = threading.Lock()
 
     def log_message(self, fmt, *args):
         return
 
-    def _send_text(self, status, text):
-        data = text.encode("utf-8")
-        self.send_response(status)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(data)))
+    def _reject(self, code):
+        self.send_response(code)
+        self.send_header("Content-Length", "0")
         self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(data)
         self.close_connection = True
 
     def _proxy(self):
-        parsed = urlsplit(self.path)
-        if not (parsed.path == self.prefix or parsed.path.startswith(self.prefix + "/")):
-            self._send_text(403, "forbidden")
-            return
-        rest = parsed.path[len(self.prefix):] or "/"
-        if parsed.query:
-            rest += "?" + parsed.query
-        target = self.target_url
-        base_path = target.path.rstrip("/")
-        target_path = (base_path + rest) or "/"
-
-        body = None
-        length = self.headers.get("Content-Length")
-        if length is not None:
-            try:
-                size = int(length)
-            except ValueError:
-                self._send_text(400, "bad content-length")
-                return
-            body = self.rfile.read(size) if size > 0 else b""
-        elif self.headers.get("Transfer-Encoding", "").lower() == "chunked":
-            self._send_text(411, "chunked request bodies are not supported")
-            return
-
-        skip = {
-            "host", "connection", "proxy-connection", "keep-alive", "transfer-encoding",
-            "te", "trailer", "upgrade", "proxy-authorization", "content-length",
-        }
-        headers = {}
-        for key, value in self.headers.items():
-            if key.lower() not in skip:
-                headers[key] = value
-        headers["Host"] = target.netloc
-        headers["Connection"] = "close"
-        if body is not None:
-            headers["Content-Length"] = str(len(body))
-
-        conn_cls = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
-        conn = conn_cls(target.hostname, target.port or (443 if target.scheme == "https" else 80), timeout=180)
+        endpoint = {"GET": "/models", "POST": "/chat/completions"}[self.command]
+        if self.path != self.prefix + endpoint:
+            return self._reject(403)
+        if self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length", [])) > 1:
+            return self._reject(400)
         try:
-            conn.request(self.command, target_path, body=body, headers=headers)
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self._reject(400)
+        if size < 0 or size > 32 * 1024 * 1024 or (self.command == "GET" and size):
+            return self._reject(413)
+        body = self.rfile.read(size) if size else None
+        headers = {"Connection": "close", "Content-Type": "application/json",
+                   "Accept": "application/json, text/event-stream"}
+        if self.api_key:
+            headers["Authorization"] = "Bearer " + self.api_key
+        target = self.target_url
+        conn_cls = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
+        conn = conn_cls(target.hostname, target.port, timeout=180)
+        try:
+            conn.request(self.command, target.path.rstrip("/") + endpoint, body=body, headers=headers)
             response = conn.getresponse()
-            self.send_response(response.status, response.reason)
-            resp_length = response.getheader("Content-Length")
-            resp_chunked = (response.getheader("Transfer-Encoding") or "").lower() == "chunked"
-            for key, value in response.getheaders():
-                low = key.lower()
-                if low in {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-                           "te", "trailer", "upgrade", "transfer-encoding", "content-length"}:
-                    continue
-                self.send_header(key, value)
-            if resp_length is not None and not resp_chunked:
-                self.send_header("Content-Length", resp_length)
+            if 300 <= response.status < 400:
+                return self._reject(502)
+            self.send_response(response.status)
+            for key in ("Content-Type", "Content-Length", "Content-Encoding", "Retry-After"):
+                value = response.getheader(key)
+                if value is not None:
+                    self.send_header(key, value)
             self.send_header("Connection", "close")
             self.end_headers()
             self.close_connection = True
             while True:
-                chunk = response.read(4096)
+                chunk = response.read1(16_384)
                 if not chunk:
                     break
                 self.wfile.write(chunk)
                 self.wfile.flush()
         except Exception:
-            try:
-                self._send_text(502, "upstream request failed")
-            except Exception:
-                pass
+            self._reject(502)
         finally:
-            try:
-                conn.close()
-            except Exception:
-                pass
+            conn.close()
 
     do_GET = _proxy
     do_POST = _proxy
-    do_PUT = _proxy
-    do_PATCH = _proxy
-    do_DELETE = _proxy
-    do_OPTIONS = _proxy
-
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
-    allow_reuse_address = True
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--listen-host", default="0.0.0.0")
-    parser.add_argument("--listen-port", type=int, default=0)
-    parser.add_argument("--token", required=True)
-    parser.add_argument("--target", required=True)
-    args = parser.parse_args()
-    target = urlsplit(args.target)
-    if target.scheme not in ("http", "https") or not target.hostname:
-        print("invalid target url", file=sys.stderr)
-        sys.exit(2)
-    Handler.prefix = "/r/" + args.token
-    Handler.target_url = target
-    server = Server((args.listen_host, args.listen_port), Handler)
-    print("RELAY_READY %d" % server.server_address[1], flush=True)
-    try:
+    settings = json.loads(sys.stdin.buffer.readline())
+    Handler.prefix = "/r/" + settings["token"]
+    Handler.api_key = settings.get("apiKey")
+    Handler.target_url = urlsplit(settings["target"])
+    with ThreadingHTTPServer((settings["host"], 0), Handler) as server:
+        def parent_closed():
+            sys.stdin.buffer.read(1)
+            server.shutdown()
+
+        threading.Thread(target=parent_closed, daemon=True).start()
+        print("RELAY_READY %d" % server.server_address[1], flush=True)
         server.serve_forever(poll_interval=0.2)
-    except KeyboardInterrupt:
-        pass
 
 if __name__ == "__main__":
     main()
 `
 
 export interface GatewayRelayHandle {
-  readonly port: number
-  readonly token: string
-  readonly baseUrlForWsl: (wslHost: string) => string
+  readonly baseUrl: string
   close(): Promise<void>
 }
 
 export interface StartGatewayRelayOptions {
   readonly pythonPath: string
   readonly targetUrl: string
-  readonly scriptPath: string
+  readonly listenHost: string
+  readonly apiKey?: string
   readonly env?: NodeJS.ProcessEnv
   readonly timeoutMs?: number
-}
-
-function ensureRelayScript(scriptPath: string): void {
-  fs.mkdirSync(path.dirname(scriptPath), { recursive: true })
-  let current: string | undefined
-  try {
-    current = fs.readFileSync(scriptPath, 'utf8')
-  } catch {
-    // write below
-  }
-  if (current !== RELAY_SCRIPT) fs.writeFileSync(scriptPath, RELAY_SCRIPT, 'utf8')
+  readonly signal?: AbortSignal
 }
 
 function waitForExit(child: ChildProcess, timeoutMs: number): Promise<void> {
+  if (child.exitCode != null || child.signalCode != null) return Promise.resolve()
   return new Promise((resolve) => {
-    if (child.exitCode != null || child.killed) {
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL')
       resolve()
-      return
-    }
-    let done = false
-    const finish = () => {
-      if (done) return
-      done = true
+    }, timeoutMs)
+    child.once('exit', () => {
       clearTimeout(timer)
       resolve()
-    }
-    const timer = setTimeout(() => {
-      try {
-        child.kill('SIGKILL')
-      } catch {
-        // ignore
-      }
-      finish()
-    }, timeoutMs)
-    child.once('exit', finish)
-    try {
-      child.kill()
-    } catch {
-      finish()
-    }
+    })
+    child.kill()
   })
 }
 
 export async function startGatewayRelay(options: StartGatewayRelayOptions): Promise<GatewayRelayHandle> {
-  ensureRelayScript(options.scriptPath)
+  const { signal, listenHost, targetUrl, apiKey } = options
+  signal?.throwIfAborted()
+  const target = new URL(targetUrl)
+  if (!isIPv4(listenHost) || listenHost === '0.0.0.0' || !['https:', 'http:'].includes(target.protocol)
+    || target.username || target.password || target.search || target.hash || /[\r\n]/.test(apiKey ?? '')) {
+    throw new Error('Invalid relay configuration')
+  }
+
   const token = crypto.randomBytes(24).toString('hex')
-  const child = spawn(
-    options.pythonPath,
-    [
-      options.scriptPath,
-      '--listen-host',
-      '0.0.0.0',
-      '--listen-port',
-      '0',
-      '--token',
-      token,
-      '--target',
-      options.targetUrl
-    ],
-    {
-      env: options.env ?? process.env,
-      windowsHide: true,
-      stdio: ['ignore', 'pipe', 'pipe']
-    }
-  )
-  let stderr = ''
-  child.stderr.on('data', (chunk: Buffer) => {
-    stderr = `${stderr}${chunk.toString('utf8')}`.slice(-4000)
+  const env = options.env ?? process.env
+  const child = spawn(options.pythonPath, ['-I', '-S', '-u', '-c', RELAY_SCRIPT], {
+    env: { SystemRoot: env.SystemRoot, WINDIR: env.WINDIR, PATH: env.PATH },
+    windowsHide: true,
+    stdio: ['pipe', 'pipe', 'ignore']
   })
   const port = await new Promise<number>((resolve, reject) => {
     let settled = false
     let stdout = ''
-    const timer = setTimeout(() => {
-      if (settled) return
-      settled = true
-      try {
-        child.kill()
-      } catch {
-        // ignore
-      }
-      reject(new Error(`Gateway relay did not become ready in time. ${stderr.trim()}`.trim()))
-    }, options.timeoutMs ?? 8_000)
-    const finish = (error?: Error, value?: number) => {
+    const finish = (error?: unknown, value?: number) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      if (error) reject(error)
-      else resolve(value!)
+      signal?.removeEventListener('abort', abort)
+      if (value == null) {
+        child.kill()
+        reject(error)
+      } else {
+        resolve(value)
+      }
     }
-    child.stdout.on('data', (chunk: Buffer) => {
-      stdout += chunk.toString('utf8')
-      const match = /RELAY_READY (\d+)/.exec(stdout)
+    const abort = () => finish(signal?.reason)
+    const timer = setTimeout(() => finish(new Error('Gateway relay startup timed out')), options.timeoutMs ?? 8_000)
+    signal?.addEventListener('abort', abort, { once: true })
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout = (stdout + chunk).slice(-512)
+      const match = /RELAY_READY (\d+)\s/.exec(stdout)
       if (match) finish(undefined, Number(match[1]))
     })
-    child.once('error', (error) => finish(new Error(`Gateway relay failed to start: ${error.message}`)))
-    child.once('exit', (code) => {
-      finish(new Error(`Gateway relay exited early (code ${code ?? 'unknown'}). ${stderr.trim()}`.trim()))
-    })
+    child.on('error', () => finish(new Error('Gateway relay failed to start')))
+    child.once('exit', (code) => finish(new Error('Gateway relay exited early (code ' + code + ')')))
+    child.stdin.on('error', () => finish(new Error('Gateway relay configuration pipe closed')))
+    // Keep the pipe open. EOF also stops the helper if the parent process crashes.
+    child.stdin.write(JSON.stringify({ host: listenHost, token, target: targetUrl, apiKey }) + '\n')
   })
-  child.on('error', () => {})
   let closed: Promise<void> | null = null
   return {
-    port,
-    token,
-    baseUrlForWsl: (wslHost: string) => `http://${wslHost}:${port}/r/${token}`,
+    baseUrl: 'http://' + listenHost + ':' + port + '/r/' + token,
     close() {
-      if (!closed) closed = waitForExit(child, 2_000)
-      return closed
+      return (closed ??= waitForExit(child, 2_000))
     }
   }
 }
@@ -273,6 +177,7 @@ export async function startGatewayRelay(options: StartGatewayRelayOptions): Prom
 export async function findRelayPython(options: {
   explicit?: string
   env?: NodeJS.ProcessEnv
+  signal?: AbortSignal
 }): Promise<string | null> {
   const env = options.env ?? process.env
   const candidates = [
@@ -282,6 +187,7 @@ export async function findRelayPython(options: {
     'python3'
   ].filter((item): item is string => Boolean(item))
   for (const candidate of candidates) {
+    options.signal?.throwIfAborted()
     const ok = await new Promise<boolean>((resolve) => {
       let settled = false
       const done = (value: boolean) => {
@@ -292,6 +198,7 @@ export async function findRelayPython(options: {
       let child: ChildProcess
       try {
         child = spawn(candidate, ['--version'], {
+          signal: options.signal,
           env,
           windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe']
@@ -317,9 +224,8 @@ export async function findRelayPython(options: {
         done(code === 0)
       })
     })
+    options.signal?.throwIfAborted()
     if (ok) return candidate
   }
   return null
 }
-
-export { RELAY_SCRIPT }

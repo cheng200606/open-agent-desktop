@@ -39,6 +39,18 @@ describe('TaskWorkbenchPanel — composer keyboard behaviour', () => {
     expect(textarea).toHaveValue('')
   })
 
+  it('preserves input and unlocks retry when the host cannot start a task', async () => {
+    const user = userEvent.setup()
+    const start = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    render(<TaskWorkbenchPanel onSubmit={start} />)
+    const input = screen.getByLabelText('任务内容')
+    await user.type(input,'整理待办{Enter}')
+    expect(input).toHaveValue('整理待办')
+    await user.click(screen.getByTestId('task-send'))
+    expect(start).toHaveBeenCalledTimes(2)
+    expect(input).toHaveValue('')
+  })
+
   it('does not submit blank input on Enter', () => {
     const onSubmit = vi.fn()
     render(<TaskWorkbenchPanel onSubmit={onSubmit} />)

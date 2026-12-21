@@ -7,7 +7,7 @@
     <meta
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; connect-src blob: cherry-media: *; script-src 'self' 'unsafe-eval' 'unsafe-inline' *; worker-src 'self' blob:; style-src 'self' 'unsafe-inline' *; font-src 'self' data: *; img-src 'self' cherry-media: data: file: * blob:; media-src 'self' cherry-media: file: http: https: blob:; frame-src * file:" />
-    <title>Cherry Studio</title>
+    <title>OpenAgent</title>
     <script>
       document.addEventListener(
         'error',
@@ -26,31 +26,35 @@
         margin: 0;
       }
 
-      /* Keep the window material visible while the startup logo is shown. */
-      body:has(> #spinner) {
-        background-color: transparent;
-      }
-
       #spinner {
         position: fixed;
         inset: 0;
         display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
         justify-content: center;
         align-items: center;
         app-region: drag;
+        color-scheme: light dark;
+        color: CanvasText;
+        background: Canvas;
+        font: 600 32px/1.2 system-ui, sans-serif;
+        letter-spacing: -0.045em;
       }
 
-      #spinner img {
-        width: 100px;
-        border-radius: 50px;
+      #spinner progress {
+        width: 108px;
+        height: 3px;
+        accent-color: currentColor;
       }
     </style>
   </head>
 
   <body>
     <div id="root"></div>
-    <div id="spinner">
-      <img src="/assets/images/logo.png" />
+    <div id="spinner" role="status" aria-busy="true">
+      OpenAgent
+      <progress aria-label="OpenAgent"></progress>
     </div>
     <script>
       console.time('init')

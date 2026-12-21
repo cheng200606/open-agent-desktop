@@ -137,6 +137,7 @@ describe('staging workspace', () => {
       () => stageWorkspace({ sourceDir: root, stagingParent, inputNames: ['A.md', 'a.md'], name: 's3' }),
       'input_not_allowed'
     )
+    expect(fs.readdirSync(stagingParent)).toEqual([])
   })
 
   it('refuses input files that are links', () => {

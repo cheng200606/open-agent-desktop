@@ -37,6 +37,7 @@ export interface TaskAcpSession {
 }
 
 export interface StartSessionInput {
+  readonly signal?: AbortSignal
   readonly runtime: TaskRuntimeId
   readonly model: string
   readonly cwd: string
@@ -196,7 +197,7 @@ export class TaskAcpBridge {
   }
 
   private leaseKey(input: StartSessionInput & { workspaceId?: string }): string {
-    return [input.runtime, input.model, input.workspaceId ?? '', input.projectId, input.configVersion ?? 'v1'].join('|')
+    return JSON.stringify([input.runtime, input.model, input.workspaceId, input.projectId, input.configVersion, input.cwd, input.outputName])
   }
 
   /**
@@ -220,9 +221,19 @@ export class TaskAcpBridge {
 
     this.startCount += 1
     let session: TaskAcpSession
+    const startup = new AbortController()
+    const signal = input.signal ? AbortSignal.any([input.signal, startup.signal]) : startup.signal
     try {
+      signal.throwIfAborted()
+      const pending = this.transport.startSession({ ...input, signal })
       session = await withTimeout(
-        this.transport.startSession(input),
+        pending.then(async (opened) => {
+          if (signal.aborted) {
+            await opened.close()
+            signal.throwIfAborted()
+          }
+          return opened
+        }),
         this.startTimeoutMs,
         () =>
           new RuntimeBridgeError(
@@ -232,6 +243,7 @@ export class TaskAcpBridge {
           )
       )
     } catch (error) {
+      startup.abort()
       if (error instanceof RuntimeBridgeError) throw error
       const failure = classifyRuntimeFailure(error)
       if (failure.code === 'timeout') {
@@ -294,7 +306,7 @@ export class TaskAcpBridge {
         }
       }
       const failure = classifyRuntimeFailure(error)
-      if (failure.code === 'process_exited') lease.alive = false
+      if (failure.code === 'process_exited') await this.closeLease(lease)
       return {
         ok: false,
         sessionId: lease.session.sessionId,
@@ -322,13 +334,8 @@ export class TaskAcpBridge {
     } catch {
       reclaimed = true
     }
-    if (reclaimed) {
-      await this.closeLease(lease)
-    } else {
-      // Cooperative acknowledgement alone does not guarantee the child process exited;
-      // always run the bounded close path so sessions and process trees are reclaimed.
-      await this.closeLease(lease)
-    }
+    // Cooperative acknowledgement does not guarantee that the child exited.
+    await this.closeLease(lease)
     return { cancelled: true, reclaimed }
   }
 

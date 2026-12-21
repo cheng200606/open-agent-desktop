@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   commitApprovedWrite,
@@ -12,6 +12,11 @@ import {
   reconcileCommitOnRestart,
   type CommitApprovedInput
 } from '../commitGate'
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof fs>()
+  return { ...actual, default: { ...actual } }
+})
 
 let sandbox: string
 let sourceRoot: string
@@ -26,6 +31,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   fs.rmSync(sandbox, { recursive: true, force: true })
 })
 
@@ -119,6 +125,19 @@ describe('approval-bound atomic commit', () => {
     expect(fs.existsSync(path.join(targetRoot, 'report.md'))).toBe(false)
   })
 
+  it('does not replace one of its own input files even with a matching baseline', () => {
+    const input = baseInput()
+    const original = fs.readFileSync(path.join(sourceRoot, 'a.md'), 'utf8')
+    const approval = createApprovalRequest({
+      ...input.approval,
+      targetPath: 'a.md',
+      baseContent: original
+    })
+    const result = commitApprovedWrite({ ...input, targetRoot: sourceRoot, approval })
+    expect(result).toMatchObject({ ok: false, code: 'input_changed', targetWritten: false })
+    expect(fs.readFileSync(path.join(sourceRoot, 'a.md'), 'utf8')).toBe(original)
+  })
+
   it('never silently overwrites an existing target whose content changed', () => {
     fs.writeFileSync(path.join(targetRoot, 'report.md'), 'user-edited content')
     const input = baseInput()
@@ -170,6 +189,49 @@ describe('approval-bound atomic commit', () => {
     expect(result.ok).toBe(false)
     if (!result.ok) expect(result.code).toBe('disk_full')
     expect(fs.readdirSync(targetRoot)).toEqual([])
+  })
+
+  it('writes the entire approved report even when the first write accepts only a prefix', () => {
+    const input = baseInput()
+    const write = fs.writeSync
+    vi.spyOn(fs, 'writeSync').mockImplementationOnce((fd) => write(fd, Buffer.from(CANDIDATE).subarray(0, 7)))
+    const outcome = commitApprovedWrite(input)
+    expect(fs.readFileSync(path.join(targetRoot, 'report.md'), 'utf8')).toBe(CANDIDATE)
+    expect(outcome.ok).toBe(true)
+  })
+
+  it('preserves the original file and cleans up the temp file if flushing fails', () => {
+    const input = baseInput()
+    fs.writeFileSync(path.join(targetRoot, 'report.md'), 'old report')
+    const approval = createApprovalRequest({ ...input.approval, baseContent: 'old report' })
+    vi.spyOn(fs, 'fsyncSync').mockImplementationOnce(() => {
+      throw Object.assign(new Error('No space while flushing'), { code: 'ENOSPC' })
+    })
+    const outcome = commitApprovedWrite({ ...input, approval })
+    expect(outcome).toMatchObject({ ok: false, code: 'disk_full', targetWritten: false })
+    expect(fs.readFileSync(path.join(targetRoot, 'report.md'), 'utf8')).toBe('old report')
+    expect(fs.readdirSync(targetRoot)).toEqual(['report.md'])
+  })
+
+  it('distinguishes a post-rename exception from a failure before the target was written', () => {
+    const input = baseInput()
+    const outcome = commitApprovedWrite({
+      ...input,
+      faults: new Set(['after_rename']),
+      afterRename: () => {
+        throw new Error('Lost access after the rename')
+      }
+    })
+    expect(outcome).toMatchObject({ ok: false, code: 'write_failed', targetWritten: true })
+    expect(fs.readFileSync(path.join(targetRoot, 'report.md'), 'utf8')).toBe(CANDIDATE)
+    expect(commitApprovedWrite(input)).toMatchObject({ ok: false, code: 'approval_replayed' })
+  })
+
+  it('requests a manual check if the target is now a directory', () => {
+    const { approval } = baseInput()
+    fs.mkdirSync(path.join(targetRoot, 'report.md'))
+    expect(reconcileCommitOnRestart({ ...approval, targetRoot }).outcome).toBe('manual_check')
+    expect(fs.statSync(path.join(targetRoot, 'report.md')).isDirectory()).toBe(true)
   })
 
   it('injected failure before rename leaves the target untouched and cleans the temp file', () => {

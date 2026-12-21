@@ -88,6 +88,7 @@ export interface TaskWorkbenchConnectionTestResult {
 }
 
 export interface TaskWorkbenchTaskView {
+  readonly targetRoot?: string
   readonly task: TaskRecord | null
   readonly events: readonly TaskEvent[]
 }
@@ -109,6 +110,11 @@ export interface TaskWorkbenchStartInput {
  * main-process orchestrator; the renderer never computes task state itself.
  */
 export const taskWorkbenchRequestSchemas = {
+  'task_workbench.enabled': defineRoute({input:z.void(),output:z.boolean()}),
+  'task_workbench.open_artifact': defineRoute({
+    input: z.object({ taskId: z.string().min(1) }).strict(),
+    output: z.void()
+  }),
   'task_workbench.info': defineRoute({
     input: z.void(),
     output: z.custom<TaskWorkbenchInfo>()
@@ -132,7 +138,8 @@ export const taskWorkbenchRequestSchemas = {
         prompt: z.string().min(1),
         sourceDir: z.string().min(1),
         inputNames: z.array(z.string().min(1)).min(1),
-        outputName: z.string().min(1).optional()
+        outputName: z.string().min(1).optional(),
+        background: z.boolean().optional()
       })
       .strict(),
     output: z.custom<TaskRecord>()
@@ -167,7 +174,7 @@ export const taskWorkbenchRequestSchemas = {
     output: z.custom<TaskRecord>()
   }),
   'task_workbench.get': defineRoute({
-    input: z.object({ taskId: z.string().min(1) }).strict(),
+    input: z.object({ taskId: z.string().min(1), afterSeq: z.number().int().nonnegative().optional() }).strict(),
     output: z.custom<TaskWorkbenchTaskView>()
   }),
   'task_workbench.list': defineRoute({

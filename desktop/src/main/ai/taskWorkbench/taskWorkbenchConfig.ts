@@ -56,6 +56,7 @@ export function normalizeGatewayUrl(value: string): string {
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
     throw new Error('网关地址仅支持 http:// 或 https://')
   }
+  if (parsed.username || parsed.password) throw new Error('Gateway URLs cannot contain credentials')
   if (!parsed.hostname) throw new Error('网关地址缺少主机名')
   if (parsed.search || parsed.hash) throw new Error('网关地址不能包含查询参数或片段')
   const pathname = parsed.pathname.replace(/\/+$/, '')
@@ -133,7 +134,7 @@ export class TaskWorkbenchConfigStore {
         wslWorkspaceRoot: normalizeWslWorkspaceRoot(candidate.wslWorkspaceRoot)
       }
     } catch {
-      return { ...candidate, ...fallback, version: 1 }
+      return { ...fallback, version: 1 }
     }
   }
 
@@ -192,7 +193,11 @@ export class TaskWorkbenchConfigStore {
     const wslWorkspaceRoot = normalizeWslWorkspaceRoot(input.wslWorkspaceRoot)
     const relayPythonPath = normalizeRelayPython(input.relayPythonPath)
 
-    let apiKeyEncrypted = current.apiKeyEncrypted
+    const changedGateway = gatewayUrl !== current.gatewayUrl
+    if (changedGateway && this.apiKeyInfo(current).source === 'env') {
+      throw new Error('Unset CS_TASK_WORKBENCH_API_KEY before switching gateways')
+    }
+    let apiKeyEncrypted = changedGateway ? undefined : current.apiKeyEncrypted
     const incomingKey = input.apiKey?.trim()
     if (incomingKey) {
       if (!safeStorage.isEncryptionAvailable()) {

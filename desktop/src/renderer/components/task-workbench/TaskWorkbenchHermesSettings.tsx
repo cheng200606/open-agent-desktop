@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 
-import { ipcApi } from '@renderer/ipc'
 import type {
   TaskWorkbenchConfigInput,
   TaskWorkbenchConnectionTestInput,
@@ -68,7 +67,9 @@ export function TaskWorkbenchHermesSettings({
   }, [info])
 
   const update = (key: keyof Draft, value: string) => {
-    setDraft((prev) => ({ ...prev, [key]: value }))
+    setTestResult(null)
+    setMessage(null)
+    setDraft((prev) => ({ ...prev, [key]: value, ...(key === 'gatewayUrl' ? {apiKey:''} : {}) }))
   }
 
   const inputClass =
@@ -139,7 +140,6 @@ export function TaskWorkbenchHermesSettings({
     setMessage('已发起 Hermes 安装，请等待安装完成后点击“重新检测”。')
     onError?.(null)
     try {
-      await ipcApi.request('binary.install_tool', { name: 'hermes' })
       const next = await onInstallHermes()
       setMessage(
         next.mode === 'hermes'

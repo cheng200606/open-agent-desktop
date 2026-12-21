@@ -228,6 +228,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
   }
 
   ensureReady(): Promise<void> {
+    if (this.preparing) return this.preparing
     if (!this.readyPromise) {
       this.readyPromise = this.prepare()
     }
@@ -239,7 +240,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
     if (this.isReplay) {
       if (this.currentOrchestrator) {
         try {
-          await this.currentOrchestrator.reconcileAfterRestart({ targetRoot: this.baseDir })
+          await this.currentOrchestrator.reconcileAfterRestart()
         } catch (error) {
           logger.warn('reconcileAfterRestart failed', error as Error)
         }
@@ -336,7 +337,8 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
       try {
         await cleanupOrphanedSandboxes({
           wslDistro: settings.wslDistro,
-          wslWorkspaceRoot: settings.wslWorkspaceRoot
+          wslWorkspaceRoot: settings.wslWorkspaceRoot,
+          profileDir: this.baseDir
         })
       } catch (error) {
         logger.warn('orphan sandbox cleanup failed', error as Error)
@@ -345,7 +347,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
       fs.mkdirSync(this.stagingParent, { recursive: true })
       const transport = new WslHermesTaskTransport({
         resolveSettings: () => this.configStore.resolve(),
-        relayScriptPath: path.join(this.baseDir, 'relay', 'gateway-relay.py'),
+        profileDir: this.baseDir,
         env: this.env
       })
       const gateway = parseGatewayHostPort(settings.gatewayUrl) ?? { host: '127.0.0.1', port: 8787 }
@@ -366,7 +368,6 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
           blocksDirectWrites: true
         },
         env: { ...this.env, CS_TASK_WORKBENCH: '1' },
-        targetRootForTask: (task) => this.store.getApprovalContext(task.id)?.targetRoot,
         onTaskSucceeded: (task) =>
           getOpenAgentPluginRuntime().emitWorkflow('task.completed', {
             taskId: task.id,
@@ -375,7 +376,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
           })
       })
       try {
-        const reconciled = await orchestrator.reconcileAfterRestart({ targetRoot: this.baseDir })
+        const reconciled = await orchestrator.reconcileAfterRestart()
         if (reconciled.length > 0) logger.info(`reconciled ${reconciled.length} task(s) after restart`)
       } catch (error) {
         logger.warn('reconcileAfterRestart failed', error as Error)
@@ -398,7 +399,8 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
     return tracked
   }
 
-  private async ensureNoActiveWork(): Promise<void> {
+  private ensureNoActiveWork(): void {
+    if (this.preparing) throw new Error('Hermes configuration check is already in progress')
     if (this.currentOrchestrator?.hasActiveWork() || (this.currentBridge?.activeLeaseKeys.length ?? 0) > 0) {
       throw new Error('当前有执行中或等待审批的任务，请先完成或拒绝后再修改配置或重新检测。')
     }
@@ -407,8 +409,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
   async saveConfig(input: TaskWorkbenchConfigInput): Promise<TaskWorkbenchInfo> {
     if (!this.featureFlagEnabled) throw new Error('任务工作台已关闭')
     if (this.isReplay) return this.currentInfo
-    const hadActiveOrchestrator = this.currentOrchestrator != null
-    if (hadActiveOrchestrator) await this.ensureNoActiveWork()
+    this.ensureNoActiveWork()
     this.configStore.save(input)
     this.currentInfo = {
       ...this.currentInfo,
@@ -416,7 +417,6 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
       reason: '正在应用新配置并重新检测 Hermes 与隔离环境…',
       config: this.configStore.publicConfig()
     }
-    this.preparing = null
     await this.prepareReal(true)
     return this.currentInfo
   }
@@ -424,13 +424,12 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
   async recheckIsolation(): Promise<TaskWorkbenchInfo> {
     if (!this.featureFlagEnabled) return this.currentInfo
     if (this.isReplay) return this.currentInfo
-    await this.ensureNoActiveWork()
+    this.ensureNoActiveWork()
     this.currentInfo = {
       ...this.currentInfo,
       mode: 'disabled',
       reason: '正在重新检测 Hermes 与隔离环境…'
     }
-    this.preparing = null
     await this.prepareReal(true)
     return this.currentInfo
   }
@@ -440,7 +439,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
     let gatewayUrl = saved.gatewayUrl
     let wslDistro = saved.wslDistro
     let relayPythonPath = saved.relayPythonPath
-    const apiKey = input.apiKey?.trim() ? input.apiKey.trim() : saved.apiKey
+    const suppliedKey = input.apiKey?.trim()
     let validationError: string | null = null
     try {
       if (input.gatewayUrl?.trim()) gatewayUrl = normalizeGatewayUrl(input.gatewayUrl)
@@ -465,6 +464,8 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
       }
     }
 
+    const apiKey = suppliedKey || (gatewayUrl === saved.gatewayUrl ? saved.apiKey : '')
+
     // 1. Direct Windows -> gateway check.
     let gatewayOk = false
     let gatewayStatus: number | undefined
@@ -474,6 +475,7 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
     try {
       const response = await fetch(`${gatewayUrl}/models`, {
         method: 'GET',
+        redirect: 'error',
         headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : undefined,
         signal: controller.signal
       })
@@ -483,9 +485,6 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
         gatewayMessage = `网关可达（HTTP ${response.status}），/models 可访问`
       } else if (response.status === 401 || response.status === 403) {
         gatewayMessage = `网关可达但鉴权失败（HTTP ${response.status}），请检查 API Key`
-      } else if (response.status < 500) {
-        gatewayOk = true
-        gatewayMessage = `网关可达（HTTP ${response.status}）`
       } else {
         gatewayMessage = `网关返回错误（HTTP ${response.status}）`
       }
@@ -507,18 +506,19 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
       relayPythonOk = true
       let relay: Awaited<ReturnType<typeof startGatewayRelay>> | null = null
       try {
-        relay = await startGatewayRelay({
-          pythonPath,
-          targetUrl: gatewayUrl,
-          scriptPath: path.join(this.baseDir, 'relay', 'gateway-relay.py'),
-          env: this.env
-        })
         const wslHost = await getWslHostIp(wslDistro)
         if (!wslHost) {
           sandboxMessage = `无法获取 WSL 发行版 ${wslDistro} 的默认网关地址`
         } else {
-          const url = `${relay.baseUrlForWsl(wslHost)}/models`
-          const probe = await probeUrlFromWsl({ wslDistro, url, apiKey })
+          relay = await startGatewayRelay({
+            pythonPath,
+            apiKey,
+            listenHost: wslHost,
+            targetUrl: gatewayUrl,
+            env: this.env
+          })
+          const url = `${relay.baseUrl}/models`
+          const probe = await probeUrlFromWsl({ wslDistro, url })
           if (probe.status != null && probe.status >= 200 && probe.status < 300) {
             sandboxOk = true
             sandboxMessage = `WSL 经 Windows 中继访问网关成功（HTTP ${probe.status}）`

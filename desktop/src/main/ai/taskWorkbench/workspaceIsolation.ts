@@ -294,6 +294,7 @@ export function stageWorkspace(options: StageWorkspaceOptions): StagingWorkspace
     )
   }
 
+  try {
   const inputsDir = path.join(realStaging, 'inputs')
   fs.mkdirSync(inputsDir, { recursive: false })
 
@@ -335,6 +336,10 @@ export function stageWorkspace(options: StageWorkspaceOptions): StagingWorkspace
   }
 
   return { root: realStaging, inputsDir, inputs, sourceDir: realSource }
+  } catch (error) {
+    cleanupStagingWorkspace({root:realStaging})
+    throw error
+  }
 }
 
 /** Verifies the user's originals still match the hashes recorded at staging time. */

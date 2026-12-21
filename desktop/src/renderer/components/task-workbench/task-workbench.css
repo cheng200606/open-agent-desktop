@@ -65,6 +65,96 @@
     margin-inline: auto;
   }
 
+  .oad-tw-live {
+    flex: 1 1 auto;
+    flex-direction: row;
+    container-type: inline-size;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .oad-tw-live .oad-tw-main {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .oad-tw-live .oad-tw-history-pane {
+    width: clamp(12rem, 21cqi, 17rem);
+    max-height: none;
+    border: 0;
+    border-inline-end: 1px solid var(--border-subtle);
+    background: var(--background-subtle);
+  }
+
+  .oad-tw-live .oad-tw-stream {
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable both-edges;
+  }
+
+  .oad-tw-live .oad-tw-stream > * {
+    flex-shrink: 0;
+  }
+
+  .oad-tw-live .oad-tw-composer-dock {
+    position: static;
+    flex: none;
+  }
+
+  .oad-tw-live [data-testid='task-timeline'] {
+    max-height: min(22vh, 15rem);
+  }
+
+  .oad-tw-review {
+    overflow-wrap: anywhere;
+  }
+
+  @container (width >= 64rem) {
+    .oad-tw-main:has(.oad-tw-review:not([hidden])) {
+      padding-inline-end: clamp(20rem, 31cqi, 30rem);
+    }
+
+    .oad-tw-review:not([hidden]) {
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 0;
+      width: clamp(20rem, 31cqi, 30rem);
+      padding: 1.25rem;
+      overflow-y: auto;
+      border-inline-start: 1px solid var(--border-subtle);
+      background: var(--background-subtle);
+      color: var(--foreground);
+    }
+  }
+
+  @container (width < 48rem) {
+    .oad-tw-live .oad-tw-history-pane {
+      width: 100%;
+      max-height: 7rem;
+      border-inline-end: 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .oad-tw-live .oad-tw-stream {
+      padding-inline: 0.75rem;
+      scrollbar-gutter: auto;
+    }
+    .oad-tw-live .oad-tw-composer-dock {
+      padding: 0.25rem 0.75rem 0.75rem;
+    }
+  }
+
+  .oad-workspace {
+    container: workspace / inline-size;
+  }
+
+  @container workspace (width < 48rem) {
+    .oad-tw-live {
+      flex-direction: column;
+    }
+  }
+
   .oad-tw-enter {
     animation: oad-tw-rise 200ms ease-out both;
   }

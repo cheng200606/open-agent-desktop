@@ -9,6 +9,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 
+import { loggerService } from '@logger'
 import {
   canRequestCorrection,
   canTransitionTask,
@@ -120,7 +121,9 @@ export interface StopOptions {
   readonly onCancellationRequested?: () => void
 }
 
-const DEFAULT_OUTPUT_NAME = 'report.md'
+const logger = loggerService.withContext('TaskWorkbench')
+
+export const DEFAULT_OUTPUT_NAME = 'report.md'
 
 function formatIssues(issues: readonly ValidationIssue[]): string {
   return issues
@@ -186,7 +189,7 @@ export class TaskWorkbenchOrchestrator {
   private readonly pending = new Map<string, PendingBinding>()
   private readonly leases = new Map<string, TaskRuntimeLease>()
   private readonly staging = new Map<string, StagingWorkspace>()
-  private readonly cancelled = new Set<string>()
+  private readonly executions = new Map<string, AbortController>()
   private readonly usedApprovalIds = new Set<string>()
 
   constructor(options: TaskWorkbenchOptions) {
@@ -205,7 +208,7 @@ export class TaskWorkbenchOrchestrator {
 
   /** True while a task is executing or waiting for an approval decision in this process. */
   hasActiveWork(): boolean {
-    return this.leases.size > 0 || this.pending.size > 0 || this.staging.size > 0 || this.cancelled.size > 0
+    return this.leases.size > 0 || this.pending.size > 0 || this.staging.size > 0 || this.executions.size > 0
   }
 
   private append<K extends TaskEventType>(taskId: string, type: K, payload: TaskEventPayloads[K]): TaskRecord {
@@ -244,7 +247,7 @@ export class TaskWorkbenchOrchestrator {
     if (lease) await this.bridge.closeLease(lease)
     this.pending.delete(taskId)
     this.store.clearApprovalContext(taskId)
-    const staging = this.staging.get(taskId) ?? undefined
+    const staging = this.staging.get(taskId)
     this.staging.delete(taskId)
     if (staging) cleanupStagingWorkspace(staging)
   }
@@ -286,7 +289,7 @@ export class TaskWorkbenchOrchestrator {
    * (no pending items), or a terminal failure. Repeated calls with the same requestId
    * return the original task without starting another run.
    */
-  async startTask(input: StartTaskInput): Promise<TaskRecord> {
+  async startTask(input: StartTaskInput, background = false): Promise<TaskRecord> {
     if (!isTaskWorkbenchEnabled(this.env)) {
       throw new TaskWorkbenchError('task_workbench_disabled', 'Task Workbench feature flag is off')
     }
@@ -298,6 +301,11 @@ export class TaskWorkbenchOrchestrator {
       throw new TaskWorkbenchError('unsupported_format', 'Only UTF-8 Markdown output is supported in v0.1')
     }
 
+    if (this.executions.size) {
+      const existing = [...this.executions.keys()].map(id => this.store.getTask(id)).find(task => task?.requestId === input.requestId)
+      if (existing) return existing
+      throw new TaskWorkbenchError('invalid_request', 'Another task is still running')
+    }
     const { task: created, created: isNew } = this.store.createTask({
       id: this.generateId(),
       requestId: input.requestId,
@@ -310,10 +318,28 @@ export class TaskWorkbenchOrchestrator {
     if (!isNew) return created
 
     const taskId = created.id
+    const controller = new AbortController()
+    this.executions.set(taskId, controller)
+    const execution = this.execute(taskId, input, outputName, controller.signal).finally(() => {
+      this.executions.delete(taskId)
+    })
+    if (!background) return execution
+    void execution.catch(() => logger.error('Could not persist task completion', { taskId }))
+    return this.store.getTask(taskId)!
+  }
+
+  private async execute(taskId: string, input: StartTaskInput, outputName: string, signal: AbortSignal): Promise<TaskRecord> {
     try {
+      const targetRoot = fs.realpathSync.native(input.targetRoot ?? input.sourceDir)
+      const sourceRoot = fs.realpathSync.native(input.sourceDir)
+      const target = resolveWorkspacePath(targetRoot, outputName)
+      this.store.saveTargetRoot(taskId, targetRoot)
       // Compute input hashes before staging so the created event records the authorized inputs.
       const inputHashes = input.inputNames.map((name) => {
-        const resolved = resolveWorkspacePath(input.sourceDir, name)
+        const resolved = resolveWorkspacePath(sourceRoot, name)
+        if (resolved.toLowerCase() === target.toLowerCase()) {
+          throw new WorkspaceBoundaryError('unsupported_format', 'Output cannot be an input file', name)
+        }
         if (!fs.lstatSync(resolved).isFile()) {
           throw new WorkspaceBoundaryError('not_a_regular_file', `Input must be a regular file: ${name}`, name)
         }
@@ -344,18 +370,21 @@ export class TaskWorkbenchOrchestrator {
         model: input.model,
         ...(input.contextWindow != null ? { contextWindow: input.contextWindow } : {})
       })
+      if (signal.aborted) return this.store.getTask(taskId)!
       if (!preflight.ok) {
         return await this.fail(taskId, preflight.code, preflight.message)
       }
 
       const staging = stageWorkspace({
-        sourceDir: input.sourceDir,
+        sourceDir: sourceRoot,
         stagingParent: this.stagingParent,
         inputNames: input.inputNames,
         name: `staging-${taskId}`
       })
       this.staging.set(taskId, staging)
-      const targetRoot = input.targetRoot ?? input.sourceDir
+      if (staging.inputs.some((item, index) => item.sha256 !== inputHashes[index]?.sha256 || item.name !== inputHashes[index]?.name)) {
+        return await this.fail(taskId, 'input_changed', 'Inputs changed during preflight')
+      }
 
       this.transition(taskId, 'running')
       let lease: TaskRuntimeLease
@@ -366,12 +395,18 @@ export class TaskWorkbenchOrchestrator {
           cwd: staging.root,
           projectId: input.workspaceId,
           workspaceId: input.workspaceId,
+          signal,
           configVersion: input.configVersion,
           outputName
         })
       } catch (error) {
+        if (signal.aborted) return this.store.getTask(taskId)!
         const code = (error as { code?: TaskFailureCode }).code ?? 'runtime_unavailable'
         return await this.fail(taskId, code, (error as Error).message)
+      }
+      if (signal.aborted) {
+        await this.bridge.closeLease(lease)
+        return this.store.getTask(taskId)!
       }
       this.leases.set(taskId, lease)
       this.append(taskId, 'runtime.event', {
@@ -383,7 +418,7 @@ export class TaskWorkbenchOrchestrator {
 
       for (;;) {
         const result = await this.bridge.runTurn(lease, prompt, (event) => {
-          if (this.cancelled.has(taskId)) return
+          if (signal.aborted) return
           const current = this.store.getTask(taskId)
           if (!current || isTerminalTaskState(current.state)) return
           if (event.kind === 'tool' && event.tool) {
@@ -400,7 +435,7 @@ export class TaskWorkbenchOrchestrator {
           }
         })
 
-        if (this.cancelled.has(taskId)) {
+        if (signal.aborted) {
           return this.store.getTask(taskId)!
         }
         // The task may have been stopped or interrupted while the turn was in flight;
@@ -461,6 +496,7 @@ export class TaskWorkbenchOrchestrator {
           await this.bridge.closeLease(finishedLease)
         }
 
+        if (signal.aborted) return this.store.getTask(taskId)!
         this.transition(taskId, 'awaitingApproval')
         const awaiting = this.store.getTask(taskId)!
         const normalized = draft
@@ -543,6 +579,10 @@ export class TaskWorkbenchOrchestrator {
 
   async approve(taskId: string, decision: TaskDecisionRequest): Promise<TaskRecord> {
     const { task, binding } = this.requireAwaiting(taskId, decision)
+    const root = this.store.getTargetRoot(taskId)
+    if (!root || root !== binding.targetRoot || !fs.existsSync(root) || path.relative(root, fs.realpathSync.native(root)) !== '') {
+      return this.fail(taskId, 'target_changed', 'The approved destination directory changed')
+    }
     this.append(taskId, 'approval.resolved', { approvalId: decision.approvalId, approved: true })
     this.transition(taskId, 'committing')
     this.append(taskId, 'commit.intent', {
@@ -561,13 +601,19 @@ export class TaskWorkbenchOrchestrator {
         targetRoot: binding.targetRoot,
         sourceRoot: binding.sourceRoot,
         candidateContent: binding.candidateContent,
-        usedApprovalIds: this.usedApprovalIds,
-        isCancelled: () => this.cancelled.has(taskId)
+        usedApprovalIds: this.usedApprovalIds
       })
     } catch (error) {
       outcome = { ok: false, code: 'write_failed', message: (error as Error).message, targetWritten: false }
     }
 
+    if (!outcome.ok && outcome.targetWritten) {
+      const { targetPath, candidateHash, baseHash } = binding.approval
+      const check = reconcileCommitOnRestart({ targetRoot: binding.targetRoot, targetPath, candidateHash, baseHash })
+      if (check.outcome === 'committed') {
+        outcome = { ok: true, targetPath, sha256: candidateHash, bytes: Buffer.byteLength(binding.candidateContent) }
+      }
+    }
     const resultEvent = outcome.ok
       ? this.append(taskId, 'commit.result', { ok: true, targetPath: outcome.targetPath, sha256: outcome.sha256 })
       : this.append(taskId, 'commit.result', {
@@ -606,7 +652,8 @@ export class TaskWorkbenchOrchestrator {
     if (task.revision !== request.expectedRevision) {
       throw new TaskWorkbenchError('stale_revision', 'Task revision changed; reload before stopping')
     }
-    this.cancelled.add(taskId)
+    if (task.state === 'cancelling' || task.state === 'committing') return task
+    this.executions.get(taskId)?.abort()
     options.onCancellationRequested?.()
     let current = this.transition(taskId, 'cancelling', 'user_stop')
     const lease = this.leases.get(taskId)
@@ -631,6 +678,13 @@ export class TaskWorkbenchOrchestrator {
     const old = task.pendingApproval
     const context = this.store.getApprovalContext(task.id)
     if (!old || !context) return null
+    const root = this.store.getTargetRoot(task.id)
+    if ((root && path.relative(root, context.targetRoot) !== '') ||
+      path.relative(context.targetRoot,fs.realpathSync.native(context.targetRoot)) !== '' ||
+      context.outputName !== old.targetPath ||
+      path.relative(path.join(fs.realpathSync.native(this.stagingParent), 'staging-' + task.id),context.stagingRoot) !== '') {
+      throw Object.assign(new Error('Approval destination changed after restart'), {failureCode:'target_changed'})
+    }
 
     const originals = verifyOriginalsUnchanged({
       sourceDir: context.sourceRoot,
@@ -661,6 +715,7 @@ export class TaskWorkbenchOrchestrator {
       })
     }
 
+    this.store.saveTargetRoot(task.id, context.targetRoot)
     const revision = task.revision + 1
     const approval = createApprovalRequest({
       taskId: task.id,
@@ -713,7 +768,7 @@ export class TaskWorkbenchOrchestrator {
    * never auto-rewritten; pending approvals are revalidated and re-issued with a fresh
    * revision; other active tasks are marked interrupted.
    */
-  async reconcileAfterRestart(input: ReconcileInput): Promise<TaskRecord[]> {
+  async reconcileAfterRestart(_input?: ReconcileInput): Promise<TaskRecord[]> {
     const results: TaskRecord[] = []
     for (const task of this.store.listTasks()) {
       if (isTerminalTaskState(task.state)) {
@@ -745,7 +800,11 @@ export class TaskWorkbenchOrchestrator {
           continue
         }
         const { targetPath, candidateHash, baseHash } = intent.payload
-        const taskTargetRoot = this.targetRootForTask?.(task) ?? input.targetRoot
+        const taskTargetRoot = this.targetRootForTask?.(task) ?? this.store.getTargetRoot(task.id) ?? this.store.getApprovalContext(task.id)?.targetRoot
+        if (!taskTargetRoot) {
+          results.push(await this.fail(task.id, 'write_failed', 'Missing target directory; manual check required'))
+          continue
+        }
         const reconciled = reconcileCommitOnRestart({
           targetRoot: taskTargetRoot,
           targetPath,
@@ -753,8 +812,9 @@ export class TaskWorkbenchOrchestrator {
           baseHash
         })
         if (reconciled.outcome === 'committed') {
-          await this.releaseResources(task.id)
+          this.store.saveTargetRoot(task.id, taskTargetRoot)
           results.push(this.append(task.id, 'commit.result', { ok: true, targetPath, sha256: candidateHash }))
+          await this.releaseResources(task.id)
         } else if (reconciled.outcome === 'not_committed') {
           results.push(
             await this.fail(task.id, 'write_failed', `Commit did not land before restart: ${reconciled.detail}`)
@@ -780,4 +840,31 @@ export class TaskWorkbenchOrchestrator {
 
   /** Public helper for tests/UI: recompute candidate hash without exposing raw content. */
   static hashContent = hashContent
+}
+
+
+/** Only the main process resolves the destination. Old records without a root cannot be opened. */
+export function verifiedArtifactPath(store: TaskEventStore, taskId: string): string {
+  const task = store.getTask(taskId)
+  const root = store.getTargetRoot(taskId)
+  const artifact = task?.artifact
+  if (!root || task?.state !== 'succeeded' || !artifact || !artifact.path.toLowerCase().endsWith('.md')) {
+    throw new TaskWorkbenchError('invalid_request', 'No verified Markdown report is available')
+  }
+  const events = store.readEvents(taskId)
+  const commit = events.at(-1)
+  if (
+    commit?.type !== 'commit.result' || !commit.payload.ok || commit.payload.sha256 !== artifact.sha256 ||
+    commit.payload.targetPath !== artifact.path ||
+    !events.some(event => event.type === 'validation.result' && event.payload.ok) ||
+    path.relative(root, fs.realpathSync.native(root)) !== ''
+  ) {
+    throw new TaskWorkbenchError('invalid_request', 'Cannot verify the saved report destination')
+  }
+  const report = resolveWorkspacePath(root, artifact.path)
+  const stat = fs.lstatSync(report)
+  if (!stat.isFile() || stat.size !== artifact.bytes || sha256File(report) !== artifact.sha256) {
+    throw new TaskWorkbenchError('invalid_request', 'The report has changed since approval')
+  }
+  return report
 }

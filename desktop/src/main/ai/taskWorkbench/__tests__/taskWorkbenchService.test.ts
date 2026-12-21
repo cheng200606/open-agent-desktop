@@ -16,6 +16,7 @@ import {
 import { hashContent } from '../commitGate'
 import { TaskEventStore } from '../taskEventStore'
 import {
+  verifiedArtifactPath,
   TaskWorkbenchError,
   TaskWorkbenchOrchestrator,
   type StartTaskInput,
@@ -208,6 +209,40 @@ describe('TaskWorkbenchOrchestrator lifecycle', () => {
     expect(ctx.fake.started).toHaveLength(1)
   })
 
+  it('opens only committed, unchanged artifacts under the original destination after restart', async () => {
+    const ctx = setup()
+    const awaiting = await ctx.orchestrator.startTask(ctx.input())
+    expect(() => verifiedArtifactPath(ctx.store,awaiting.id)).toThrow()
+    await ctx.orchestrator.approve(awaiting.id,decisionFor(awaiting))
+    const fresh = new TaskEventStore({baseDir:ctx.storeDir})
+    const file = path.join(ctx.targetRoot,'report.md')
+    expect(verifiedArtifactPath(fresh,awaiting.id)).toBe(file)
+    fs.writeFileSync(file,GOLDEN.replace('842','999'))
+    expect(() => verifiedArtifactPath(fresh,awaiting.id)).toThrow()
+    fs.unlinkSync(file)
+    expect(() => verifiedArtifactPath(fresh,awaiting.id)).toThrow()
+  })
+
+  it('returns early for background starts, blocks a second execution and permits stopping', async () => {
+    const ctx = setup()
+    const task = await ctx.orchestrator.startTask(ctx.input(), true)
+    expect(task.state).toBe('preparing')
+    await expect(ctx.orchestrator.startTask(ctx.input({requestId:'other'}), true)).rejects.toMatchObject({ code:'invalid_request' })
+    const active = ctx.store.getTask(task.id)!
+    const stopped = await ctx.orchestrator.stop(task.id,{taskId:task.id,expectedRevision:active.revision})
+    expect(stopped.state).toBe('cancelled')
+    await waitFor(() => !ctx.orchestrator.hasActiveWork() || undefined)
+    expect(ctx.store.listTasks()).toHaveLength(1)
+  })
+
+  it('refuses to treat the previous report as an input before sending data', async () => {
+    const ctx = setup()
+    const task = await ctx.orchestrator.startTask(ctx.input({targetRoot:ctx.sourceDir,outputName:'A.md'}))
+    expect(task.state).toBe('failed')
+    expect(ctx.fake.started).toHaveLength(0)
+    expect(fs.readFileSync(path.join(ctx.sourceDir,'a.md'),'utf8')).toBe(SOURCE_A)
+  })
+
   it('returns the existing task when the feature flag is off only for new tasks (flag blocks creation)', async () => {
     const ctx = setup([], { env: { CS_TASK_WORKBENCH: 'off' } })
     await expect(ctx.orchestrator.startTask(ctx.input())).rejects.toBeInstanceOf(TaskWorkbenchError)
@@ -334,6 +369,48 @@ describe('TaskWorkbenchOrchestrator approval and commit gate', () => {
 })
 
 describe('TaskWorkbenchOrchestrator stop and interruption', () => {
+  it('cancels during preflight without staging or dispatching a turn', async () => {
+    const ctx = setup()
+    const pending = ctx.orchestrator.startTask(ctx.input())
+    const [task] = ctx.store.listTasks()
+    expect(task.state).toBe('preparing')
+    expect(ctx.orchestrator.hasActiveWork()).toBe(true)
+    await ctx.orchestrator.stop(task.id, { taskId: task.id, expectedRevision: task.revision })
+    expect((await pending).state).toBe('cancelled')
+    expect(ctx.fake.started).toHaveLength(0)
+    expect(ctx.orchestrator.hasActiveWork()).toBe(false)
+  })
+
+  it('closes a session arriving after stop without sending any input', async () => {
+    const ctx = setup()
+    const held = Promise.withResolvers<void>()
+    const start = ctx.fake.transport.startSession
+    ctx.fake.transport.startSession = async (input) => {
+      const session = await start(input)
+      await held.promise
+      return session
+    }
+    const pending = ctx.orchestrator.startTask(ctx.input())
+    await waitFor(() => ctx.fake.sessions[0])
+    const [task] = ctx.store.listTasks()
+    await ctx.orchestrator.stop(task.id, {taskId:task.id, expectedRevision:task.revision})
+    held.resolve()
+    expect((await pending).state).toBe('cancelled')
+    expect(ctx.fake.sessions[0].turns).toEqual([])
+    expect(ctx.fake.sessions[0].closed).toBe(1)
+    expect(ctx.bridge.activeLeaseKeys).toEqual([])
+    expect(ctx.orchestrator.hasActiveWork()).toBe(false)
+  })
+
+  it('does not submit changed inputs when they change during preflight', async () => {
+    const ctx = setup()
+    const pending = ctx.orchestrator.startTask(ctx.input())
+    fs.appendFileSync(path.join(ctx.sourceDir,'a.md'), 'new input')
+    expect((await pending).error?.code).toBe('input_changed')
+    expect(ctx.fake.started).toHaveLength(0)
+    expect(fs.readdirSync(ctx.stagingParent)).toEqual([])
+  })
+
   it('stops a running task: late tool events and drafts are ignored, nothing is committed', async () => {
     let releaseTurn!: () => void
     let signalStarted!: () => void
@@ -499,6 +576,17 @@ describe('TaskWorkbenchOrchestrator restart reconciliation', () => {
     expect(third.state).toBe('failed')
     expect(third.error?.code).toBe('write_failed')
     expect(fs.readFileSync(path.join(targets['req-manual'], 'report.md'), 'utf8')).toBe('someone else wrote this')
+  })
+
+  it('uses the recorded destination for crash recovery even when the application directory differs', async () => {
+    const ctx = setup()
+    const task = await fabricate(ctx, 'recovery')
+    fs.writeFileSync(path.join(ctx.targetRoot, 'report.md'), GOLDEN)
+    const fresh = new TaskWorkbenchOrchestrator({store:ctx.store,bridge:ctx.bridge,stagingParent:ctx.stagingParent})
+    const [result] = await fresh.reconcileAfterRestart({targetRoot:ctx.storeDir})
+    expect(result.state).toBe('succeeded')
+    expect(verifiedArtifactPath(ctx.store,task.id)).toBe(path.join(ctx.targetRoot,'report.md'))
+    expect(ctx.store.getApprovalContext(task.id)).toBeUndefined()
   })
 
   it('marks tasks left mid-run after restart as interrupted', async () => {

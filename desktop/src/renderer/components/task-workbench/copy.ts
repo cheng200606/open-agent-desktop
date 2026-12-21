@@ -45,7 +45,7 @@ export const TASK_STATE_HINTS: Record<TaskState, string> = {
   committing: '正在把已批准的内容写入目标文件。',
   cancelling: '正在停止任务，等待执行器退出。',
   succeeded: '任务已完成，报告已写入并通过校验。',
-  failed: '任务失败，未写入目标文件。',
+  failed: '任务失败，请核对失败原因与目标文件状态。',
   rejected: '你已拒绝本次写入，目标文件未被修改。',
   cancelled: '任务已取消，未写入任何文件。',
   interrupted: '任务被中断（应用退出或进程异常），请先核对磁盘状态。'

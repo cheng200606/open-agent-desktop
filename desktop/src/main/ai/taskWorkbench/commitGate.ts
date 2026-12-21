@@ -110,11 +110,11 @@ function existingTargetHash(resolvedTarget: string): { exists: boolean; sha256?:
   }
 }
 
-function verifyInputs(approval: TaskApprovalRequest, sourceRoot: string): boolean {
+function verifyInputs(approval: TaskApprovalRequest, sourceRoot: string, target: string): boolean {
   for (const source of approval.sources) {
     try {
       const resolved = resolveWorkspacePath(sourceRoot, source.name)
-      if (sha256File(resolved) !== source.sha256) return false
+      if (path.relative(resolved, target) === '' || sha256File(resolved) !== source.sha256) return false
     } catch {
       return false
     }
@@ -136,16 +136,14 @@ export function precheckCommit(context: CommitCheckContext): CommitPrecheck {
   if (hashContent(context.candidateContent) !== approval.candidateHash) {
     return { ok: false, code: 'candidate_changed', message: 'Candidate content changed after preview' }
   }
-  if (!verifyInputs(approval, context.sourceRoot)) {
-    return { ok: false, code: 'input_changed', message: 'An input file changed after the preview was generated' }
-  }
-
   let resolvedTarget: string
   try {
     resolvedTarget = resolveWorkspacePath(context.targetRoot, approval.targetPath)
   } catch (error) {
-    const code = error instanceof WorkspaceBoundaryError ? 'write_failed' : 'write_failed'
-    return { ok: false, code, message: (error as Error).message }
+    return { ok: false, code: 'write_failed', message: (error as Error).message }
+  }
+  if (!verifyInputs(approval, context.sourceRoot, resolvedTarget)) {
+    return { ok: false, code: 'input_changed', message: 'An input file changed or overlaps the output file' }
   }
 
   let target: { exists: boolean; sha256?: string }
@@ -181,7 +179,7 @@ export function precheckCommit(context: CommitCheckContext): CommitPrecheck {
 export type CommitFaultPoint = 'temp_write_enospc' | 'before_rename' | 'after_rename'
 
 export interface CommitApprovedInput extends CommitCheckContext {
-  /** Set of approval ids already consumed; mutated on every commit attempt that reaches rename. */
+  /** Set of approval ids already consumed; mutated before a temporary file is opened. */
   readonly usedApprovalIds: Set<string>
   readonly faults?: ReadonlySet<CommitFaultPoint>
   /** Optional post-rename hook used by tests to simulate a crash before recording success. */
@@ -232,61 +230,65 @@ export function commitApprovedWrite(input: CommitApprovedInput): CommitOutcome {
   // Consume the approval before touching the filesystem so a crash cannot allow replay.
   input.usedApprovalIds.add(approval.approvalId)
 
-  let tempWritten = false
+  let tempCreated = false
+  let targetWritten = false
   try {
-    if (input.faults?.has('temp_write_enospc')) {
-      const err = new Error('ENOSPC: no space left on device') as NodeJS.ErrnoException
-      err.code = 'ENOSPC'
-      throw err
-    }
-    const fd = fs.openSync(tempPath, 'wx')
+    const fd = fs.openSync(tempPath, 'wx', 0o600)
+    tempCreated = true
     try {
-      fs.writeSync(fd, contentBuffer, 0, contentBuffer.length, 0)
+      if (input.faults?.has('temp_write_enospc')) {
+        throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' })
+      }
+      let offset = 0
+      while (offset < contentBuffer.length) {
+        const written = fs.writeSync(fd, contentBuffer, offset, contentBuffer.length - offset, offset)
+        if (!written) throw new Error('No bytes written to the temporary report')
+        offset += written
+      }
       fs.fsyncSync(fd)
     } finally {
       fs.closeSync(fd)
     }
-    tempWritten = true
-
     // Re-check immediately before the rename to narrow the TOCTOU window.
     const recheck = precheckCommit(input)
-    if (!recheck.ok) {
-      fs.rmSync(tempPath, { force: true })
-      return fail(recheck.code, recheck.message)
+    if (!recheck.ok) return fail(recheck.code, recheck.message)
+    if (recheck.resolvedTarget !== precheck.resolvedTarget) {
+      return fail('target_changed', 'The target directory changed before commit')
     }
     if (input.isCancelled?.()) {
-      fs.rmSync(tempPath, { force: true })
       return fail('cancelled_by_user', 'Task was cancelled before commit')
     }
     if (input.faults?.has('before_rename')) {
-      fs.rmSync(tempPath, { force: true })
       return fail('write_failed', 'Injected failure before rename')
     }
 
     fs.renameSync(tempPath, precheck.resolvedTarget)
-    tempWritten = false
+    targetWritten = true
 
     if (input.faults?.has('after_rename')) {
       input.afterRename?.()
       return fail('write_failed', 'Commit state unknown after rename; reconcile on restart', true)
     }
 
-    const readBack = sha256File(precheck.resolvedTarget)
+    const readBack = existingTargetHash(precheck.resolvedTarget).sha256
     if (readBack !== approval.candidateHash) {
       return fail('write_failed', 'Read-back hash does not match the approved candidate', true, readBack)
     }
     return { ok: true, targetPath: approval.targetPath, sha256: readBack, bytes: contentBuffer.length }
   } catch (error) {
-    if (tempWritten) {
+    const err = error as NodeJS.ErrnoException
+    if (targetWritten)
+      return fail('write_failed', 'Report replaced but verification failed; reconcile before retrying', true)
+    if (err.code === 'ENOSPC') return fail('disk_full', 'Disk is full; target file was not modified')
+    return fail('write_failed', err.message)
+  } finally {
+    if (tempCreated && !targetWritten) {
       try {
         fs.rmSync(tempPath, { force: true })
       } catch {
         // best effort cleanup
       }
     }
-    const err = error as NodeJS.ErrnoException
-    if (err.code === 'ENOSPC') return fail('disk_full', 'Disk is full; target file was not modified')
-    return fail('write_failed', err.message)
   }
 }
 
@@ -301,13 +303,12 @@ export function reconcileCommitOnRestart(input: {
   candidateHash: string
   baseHash: string | null
 }): { outcome: ReconcileOutcome; detail: string } {
-  let resolved: string
+  let target: ReturnType<typeof existingTargetHash>
   try {
-    resolved = resolveWorkspacePath(input.targetRoot, input.targetPath)
+    target = existingTargetHash(resolveWorkspacePath(input.targetRoot, input.targetPath))
   } catch (error) {
     return { outcome: 'manual_check', detail: (error as Error).message }
   }
-  const target = existingTargetHash(resolved)
   if (target.exists && target.sha256 === input.candidateHash) {
     return { outcome: 'committed', detail: 'Target on disk matches the approved candidate hash' }
   }

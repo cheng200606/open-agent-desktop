@@ -216,3 +216,15 @@ describe('TaskAcpBridge session lifecycle', () => {
     vi.restoreAllMocks()
   })
 })
+
+it('reclaims sessions that finish starting after the timeout', async () => {
+  const held = Promise.withResolvers<TaskAcpSession>()
+  const { transport } = makeTransport(() => held.promise)
+  const bridge = new TaskAcpBridge({transport, startTimeoutMs: 10})
+  await expect(bridge.acquireSession(baseInput)).rejects.toMatchObject({code:'start_timeout'})
+  const session = makeSession('late')
+  held.resolve(session)
+  await new Promise(resolve => setTimeout(resolve, 10))
+  expect(session.closed).toBe(1)
+  expect(bridge.activeLeaseKeys).toEqual([])
+})
