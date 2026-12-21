@@ -1,4 +1,10 @@
+import fs from 'node:fs'
+import path from 'node:path'
+
 import type { AgentPlan } from '@shared/ai/runtime/agentTask'
+
+import type { RuntimeTurnEvent, TaskAcpBridge } from './acp/taskAcpBridge'
+import type { AgentPlanner, AgentStepExecutor } from './agentRuntime'
 
 /**
  * Optional Hermes ACP-backed Planner/Executor adapter for the Phase 2
@@ -10,8 +16,9 @@ import type { AgentPlan } from '@shared/ai/runtime/agentTask'
  * local tool executor; this adapter is opt-in and testable through the same
  * bridge without touching the workbench contract.
  */
-import type { TaskAcpBridge, RuntimeTurnEvent } from './acp/taskAcpBridge'
-import type { AgentPlanner, AgentStepExecutor } from './agentRuntime'
+
+/** Relative Markdown file Hermes writes inside its sandboxed staging directory. */
+export const HERMES_RUNTIME_OUTPUT_NAME = 'agent-result.md'
 
 export interface HermesRuntimeAdapterOptions {
   readonly bridge: TaskAcpBridge
@@ -24,7 +31,7 @@ export interface HermesRuntimeAdapterOptions {
     readonly signal?: AbortSignal
     readonly configVersion?: string
   }
-  /** Optional prompt builder; defaults to a generic goal-based prompt. */
+  /** Optional prompt builder; defaults to a goal-based prompt. */
   readonly buildPrompt?: (goal: string) => string
 }
 
@@ -37,23 +44,61 @@ export interface HermesRuntimeOutcome {
 }
 
 /**
+ * Copies any pre-staged Markdown inputs from `<cwd>/inputs` into the sandbox
+ * staging directory expected by the Hermes transport. The transport refuses to
+ * start unless `inputs/` exists; files stay read-only inside the sandbox.
+ */
+export function stageHermesInputs(cwd: string): string[] {
+  const inputsDir = path.join(cwd, 'inputs')
+  fs.mkdirSync(inputsDir, { recursive: true })
+  try {
+    return fs
+      .readdirSync(inputsDir)
+      .filter((name) => name.toLowerCase().endsWith('.md'))
+      .sort((a, b) => a.localeCompare(b, 'en'))
+  } catch {
+    return []
+  }
+}
+
+function defaultPrompt(goal: string, inputNames: readonly string[]): string {
+  const lines = [
+    'Complete this agent task using the available file and read-only plugin tools.',
+    'When you finish, write a concise Markdown summary of the result to ' + HERMES_RUNTIME_OUTPUT_NAME + ' in the current working directory.',
+    '',
+    `Task goal: ${goal.trim()}`
+  ]
+  if (inputNames.length > 0) {
+    lines.push('', `Read only these input files: ${inputNames.map((name) => `inputs/${name}`).join(', ')}.`)
+  }
+  lines.push(
+    '',
+    'Use paths relative to the current working directory; never use "~".',
+    'Do not modify the input files and do not run shell commands.'
+  )
+  return lines.join('\n')
+}
+
+/**
  * Runs a single goal turn through the existing TaskAcpBridge and returns a
  * normalized outcome. It never approves or commits files; that remains the
  * host's job (as in the file task workbench).
  */
 export async function runHermesTurn(options: HermesRuntimeAdapterOptions, goal: string): Promise<HermesRuntimeOutcome> {
   const events: RuntimeTurnEvent[] = []
+  const inputNames = stageHermesInputs(options.cwd)
   const lease = await options.bridge.acquireSession({
     runtime: options.sessionInput?.runtime ?? 'hermes',
     model: options.model,
     cwd: options.cwd,
     projectId: options.projectId,
     workspaceId: `agent-runtime:${options.projectId}`,
+    outputName: options.sessionInput?.outputName ?? HERMES_RUNTIME_OUTPUT_NAME,
     ...(options.sessionInput?.configVersion ? { configVersion: options.sessionInput.configVersion } : {}),
-    ...(options.sessionInput?.outputName ? { outputName: options.sessionInput.outputName } : {}),
     ...(options.sessionInput?.signal ? { signal: options.sessionInput.signal } : {})
   })
-  const result = await options.bridge.runTurn(lease, options.buildPrompt?.(goal) ?? goal, (event) => events.push(event))
+  const prompt = options.buildPrompt?.(goal) ?? defaultPrompt(goal, inputNames)
+  const result = await options.bridge.runTurn(lease, prompt, (event) => events.push(event))
   return {
     ok: result.ok,
     ...(result.sessionId ? { sessionId: result.sessionId } : {}),

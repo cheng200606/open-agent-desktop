@@ -1,4 +1,3 @@
-import { dispatchCoreTool, getCoreCapabilities, getCoreToolDispatcher } from '@main/ai/core'
 /**
  * Local tool-backed Planner/Executor for the Phase 2 generic AgentRuntime.
  *
@@ -8,6 +7,7 @@ import { dispatchCoreTool, getCoreCapabilities, getCoreToolDispatcher } from '@m
  * integration point; model-backed planners can replace it without changing
  * AgentRuntime.
  */
+import { dispatchCoreTool, getCoreCapabilities, getCoreToolDispatcher } from '@main/ai/core'
 import type { OpenAgentCapabilityDescriptor } from '@shared/ai/core'
 import type { AgentPlan, AgentStep } from '@shared/ai/runtime/agentTask'
 

@@ -48,6 +48,8 @@ export interface AgentRuntimeOptions {
   readonly maxAttempts?: number
   readonly now?: () => string
   readonly generateTaskId?: () => string
+  /** Optional cancellation signal; checked between plan/step boundaries. */
+  readonly signal?: AbortSignal
   readonly onEvent?: (event: AgentTaskEvent) => void
   readonly onTaskChange?: (task: AgentTaskRecord) => void
   /** Optional durable store; when provided every task update is persisted. */
@@ -149,6 +151,11 @@ export class AgentRuntime {
 
     while (true) {
       if (isAgentTerminal(task.state)) break
+      if (this.options.signal?.aborted) {
+        task = this.transition(task, 'CANCELLED', events, 'cancelled by request')
+        this.notify(task)
+        return { task, events, succeeded: false, attempts: task.attempt }
+      }
       try {
         const plan = await this.options.planner({ goal, attempt: task.attempt })
         task = attachAgentPlan(task, plan, this.now())
@@ -159,6 +166,11 @@ export class AgentRuntime {
 
         let stepFailure: string | undefined
         for (const initial of plan.steps) {
+          if (this.options.signal?.aborted) {
+            task = this.transition(task, 'CANCELLED', events, 'cancelled by request')
+            this.notify(task)
+            return { task, events, succeeded: false, attempts: task.attempt }
+          }
           const step = initial
           task = updateAgentStep(task, step.id, 'running', this.now()).record
           this.notify(task)

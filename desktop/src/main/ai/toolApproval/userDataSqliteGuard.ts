@@ -112,7 +112,7 @@ export async function evaluateUserDataSqliteGuard(
     ...invocation.redirections.flatMap(({ target }) => (target ? [target] : []))
   ]
   const candidates = [
-    ...words.flatMap((word) => shellPathCandidates(shellWordText(word))),
+    ...words.flatMap((word) => shellPathCandidates(shellWordText(word), word.raw)),
     ...invocation.commands
       .filter(({ executable }) => isBundledInterpreter(executable))
       .flatMap(({ args }) => args.flatMap((word) => extractQuotedLiterals(shellWordText(word)))),
@@ -303,9 +303,7 @@ function normalizeForComparison(value: string, platform: NodeJS.Platform): strin
 
 // The parser leaves expanded words undecoded; dropping quotes keeps literal `$HOME` and `${HOME}` prefixes resolvable.
 function shellWordText(word: CommandWord): string {
-  const raw = word.raw.replace(/["']/g, '')
-  if (process.platform === 'win32' && raw.includes('\\')) return raw
-  return word.value ?? raw
+  return word.value ?? word.raw.replace(/["']/g, '')
 }
 
 function isBundledInterpreter(value: string): boolean {
@@ -335,21 +333,21 @@ function extractQuotedLiterals(value: string): string[] {
   return literals
 }
 
-function shellPathCandidates(word: string): string[] {
+function shellPathCandidates(word: string, rawWord: string): string[] {
   const candidates = [word]
   const assignmentIndex = word.indexOf('=')
   if (assignmentIndex >= 0) candidates.push(word.slice(assignmentIndex + 1))
-  // Windows absolute paths passed to a Bash parser lose separators to backslash escapes.
-  for (const candidate of [...candidates]) {
-    const repaired = repairWindowsPath(candidate)
-    if (repaired && repaired !== candidate) candidates.push(repaired)
+  if (process.platform === 'win32' && rawWord.includes('\\')) {
+    // Bash-style parsing turns Windows backslashes in unquoted words into escape sequences
+    // (`..\..\x.sqlite` loses its separators). Keep the raw spelling for Windows path resolution.
+    const raw = rawWord.replace(/["']/g, '')
+    if (raw) {
+      candidates.push(raw)
+      const rawAssignmentIndex = raw.indexOf('=')
+      if (rawAssignmentIndex >= 0) candidates.push(raw.slice(rawAssignmentIndex + 1))
+    }
   }
   return [...new Set(candidates.filter(Boolean))]
-}
-
-function repairWindowsPath(value: string): string | undefined {
-  if (!/^[A-Za-z]:(?:[^\\/]|$)/.test(value) || !value.includes('\\')) return undefined
-  return value.replace(/(^[A-Za-z]:)([^\\/].*)$/, '$1\\$2')
 }
 
 function looksLikeSqliteLiteral(value: string): boolean {

@@ -147,6 +147,8 @@ export interface WorkbenchRuntime {
   readonly store: TaskEventStore
   readonly info: TaskWorkbenchInfo
   readonly orchestrator: TaskWorkbenchOrchestrator | null
+  /** Active ACP bridge when the real Hermes runtime is ready; null in replay/disabled modes. */
+  readonly bridge: TaskAcpBridge | null
   ensureReady(): Promise<void>
   saveConfig(input: TaskWorkbenchConfigInput): Promise<TaskWorkbenchInfo>
   testConnection(input: TaskWorkbenchConnectionTestInput): Promise<TaskWorkbenchConnectionTestResult>
@@ -230,6 +232,10 @@ class DesktopTaskWorkbenchRuntime implements WorkbenchRuntime {
 
   get orchestrator(): TaskWorkbenchOrchestrator | null {
     return this.currentOrchestrator
+  }
+
+  get bridge(): TaskAcpBridge | null {
+    return this.currentBridge
   }
 
   ensureReady(): Promise<void> {

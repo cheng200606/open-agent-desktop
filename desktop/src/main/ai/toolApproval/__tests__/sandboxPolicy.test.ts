@@ -43,6 +43,7 @@ describe('trustedSandboxPath', () => {
     }
   )
 
+  // oxlint-disable-next-line native-platform/explicit-tags -- The fixture creates symlinks that need Windows developer mode.
   it.runIf(process.platform !== 'win32')('keeps a sibling whose name only starts with a root', async () => {
     const sibling = path.join(root, 'workspace-tools')
 

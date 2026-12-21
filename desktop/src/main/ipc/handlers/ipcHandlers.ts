@@ -3,6 +3,7 @@ import type { IpcHandlersFor } from '@shared/ipc/types'
 
 import { aesHandlers } from './aes'
 import { agentHandlers } from './agent'
+import { agentTaskHandlers } from './agentTask'
 import { aiHandlers } from './ai'
 import { apiGatewayHandlers } from './apiGateway'
 import { appHandlers } from './app'
@@ -79,6 +80,7 @@ export const ipcHandlers: IpcHandlersFor<IpcRequestSchemas> = {
   ...aesHandlers,
   ...aiHandlers,
   ...agentHandlers,
+  ...agentTaskHandlers,
   ...voiceHandlers,
   ...apiGatewayHandlers,
   ...appHandlers,

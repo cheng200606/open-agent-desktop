@@ -38,7 +38,9 @@ describe('Hermes ACP runtime adapter', () => {
     const result = await runtime.run('summarize')
     expect(result.succeeded).toBe(true)
     expect(result.task.state).toBe('COMPLETED')
-    expect(events).toEqual(['turn:summarize'])
+    expect(events).toHaveLength(1)
+    expect(events[0]).toContain('summarize')
+    expect(events[0]).toContain('agent-result.md')
   })
 
   it('reports failure when the bridge turn fails', async () => {

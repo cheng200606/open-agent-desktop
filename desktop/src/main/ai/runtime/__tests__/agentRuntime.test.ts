@@ -82,3 +82,36 @@ describe('AgentRuntime (Phase 2 minimal loop)', () => {
     expect(result.task.lastError).toBe('planner crashed')
   })
 })
+
+describe('AgentRuntime cancellation', () => {
+  it('cancels cleanly before planning when the signal is already aborted', async () => {
+    const controller = new AbortController()
+    controller.abort()
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'should not run' }]),
+      executor: okExecutor,
+      signal: controller.signal
+    })
+    const result = await runtime.run('cancelled task')
+    expect(result.succeeded).toBe(false)
+    expect(result.task.state).toBe('CANCELLED')
+    expect(result.task.plan).toBeUndefined()
+  })
+
+  it('cancels between steps when aborted during a step', async () => {
+    const controller = new AbortController()
+    const steps: string[] = []
+    const runtime = new AgentRuntime({
+      planner: createStaticPlanner([{ title: 'one' }, { title: 'two' }]),
+      executor: async ({ step }) => {
+        steps.push(step.id)
+        if (step.id === 'step-1') controller.abort()
+        return { ok: true }
+      },
+      signal: controller.signal
+    })
+    const result = await runtime.run('cancel mid-way')
+    expect(result.task.state).toBe('CANCELLED')
+    expect(steps).toEqual(['step-1'])
+  })
+})

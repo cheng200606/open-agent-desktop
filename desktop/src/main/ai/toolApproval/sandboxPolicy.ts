@@ -134,7 +134,7 @@ function isWindowsPath(value: string): boolean {
   return /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\')
 }
 
-function pathApiFor(homeDir: string): typeof path.posix   {
+function pathApiFor(homeDir: string): typeof path.posix {
   return isWindowsPath(homeDir) ? path.win32 : path.posix
 }
 
@@ -145,7 +145,7 @@ function expandHome(entry: string, homeDir: string): string | undefined {
   return api.isAbsolute(expanded) ? trimTrailingSlash(api.normalize(expanded), api) : undefined
 }
 
-function trimTrailingSlash(entry: string, api: typeof path.posix  ): string {
+function trimTrailingSlash(entry: string, api: typeof path.posix): string {
   const root = api.parse(entry).root
   return entry === root ? entry : entry.replace(/[\\/]+$/, '')
 }
@@ -164,11 +164,11 @@ function isProtectedWritePath(entry: string, homeDir: string): boolean {
   return containsHome(entry, homeDir) || isStartupFile
 }
 
-function isRoot(target: string, api: typeof path.posix  ): boolean {
+function isRoot(target: string, api: typeof path.posix): boolean {
   return api.parse(target).root === target
 }
 
-function isInside(target: string, container: string, api: typeof path.posix  ): boolean {
+function isInside(target: string, container: string, api: typeof path.posix): boolean {
   const relative = api.relative(container, target)
   return relative === '' || (!relative.startsWith('..') && !api.isAbsolute(relative))
 }

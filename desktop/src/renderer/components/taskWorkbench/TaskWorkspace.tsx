@@ -15,6 +15,7 @@ import type {
 } from '@shared/ipc/schemas/taskWorkbench'
 
 import { toTaskHistoryItem, type TaskHistoryItem } from './TaskHistoryList'
+import { AgentTaskRecoveryPanel } from './AgentTaskRecoveryPanel'
 import { TaskWorkbenchHermesSettings } from './TaskWorkbenchHermesSettings'
 import { TaskWorkbenchPanel } from './TaskWorkbenchPanel'
 import { useTaskWorkbench } from './useTaskWorkbench'
@@ -340,6 +341,8 @@ export default function TaskWorkspace({ sessionId }: { readonly sessionId?: stri
           />
         </div>
       ) : null}
+
+      <AgentTaskRecoveryPanel disabled={locked} />
 
       <section
         className="flex shrink-0 flex-col gap-1.5 border-b border-border-subtle bg-background-subtle px-4 py-2"

@@ -88,7 +88,7 @@ Infrastructure Event Bus / DI / Persistence / Permission / Logging / Config / Se
 
 ### Phase 2：核心 Agent 能力融合（P0，进行中）
 
-**进展（2026-12-21 T31 最小闭环）**：已新增通用 Agent Task 状态机、可注入 AgentRuntime（Planner/Executor/Reflector/Retry）、Core 事件桥和 AgentEvaluator 固定套件（详见 [handoff/status/T31.md](../handoff/status/T31.md)）；[T32](../handoff/status/T32.md) 已将 AgentRuntime 接入本地 Core 工具执行器、加入 `AgentTaskStore` 持久化/中断恢复与可选 Hermes ACP Planner/Executor；真实模型/真实 WSL Hermes 闭环、Memory/TaskManager 完整持久化仍待后续。
+**进展（2026-12-21 T31 最小闭环）**：已新增通用 Agent Task 状态机、可注入 AgentRuntime（Planner/Executor/Reflector/Retry）、Core 事件桥和 AgentEvaluator 固定套件（详见 [handoff/status/T31.md](../handoff/status/T31.md)）；[T32](../handoff/status/T32.md) 已将 AgentRuntime 接入本地 Core 工具执行器、加入 `AgentTaskStore` 持久化/中断恢复与可选 Hermes ACP Planner/Executor；真实模型/真实 WSL Hermes 闭环、Memory/TaskManager 完整持久化仍待后续。 [T33](../handoff/status/T33.md) 进一步新增 `agent_task.list/get/resume` IPC 与 `AgentTaskRecoveryPanel` 恢复 UI、`DesktopAgentTaskService`（`useHermes` 走 Task Workbench 的 `TaskAcpBridge`），并用 `agentRuntimeHermes.manual.test.ts` 完成真实 WSL Ubuntu + bwrap Hermes 闭环（WorkBuddy 合成输入 1 passed，WSL 隔离探针 10 项通过）；同时修复/隔离 Windows 符号链接与路径测试失败。真实模型 Planner/检查点续跑、Memory/TaskManager 完整持久化仍待后续。
 
 **目标**：独立完成多步骤任务，支持工具调用、失败恢复、任务暂停/恢复，形成可测试的 Agent Runtime 组件（禁止单体大函数）。
 

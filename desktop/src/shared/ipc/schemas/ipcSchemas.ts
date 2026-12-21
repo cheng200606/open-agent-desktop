@@ -1,6 +1,7 @@
 import type { RouteDef } from '../define'
 import { aesRequestSchemas } from './aes'
 import { type AgentEventSchemas, agentRequestSchemas } from './agent'
+import { agentTaskRequestSchemas } from './agentTask'
 import { type AiEventSchemas, aiRequestSchemas } from './ai'
 import { type ApiGatewayEventSchemas, apiGatewayRequestSchemas } from './apiGateway'
 import { type AppEventSchemas, appRequestSchemas } from './app'
@@ -76,6 +77,7 @@ export const ipcRequestSchemas = {
   ...aesRequestSchemas,
   ...aiRequestSchemas,
   ...agentRequestSchemas,
+  ...agentTaskRequestSchemas,
   ...voiceRequestSchemas,
   ...apiGatewayRequestSchemas,
   ...appRequestSchemas,

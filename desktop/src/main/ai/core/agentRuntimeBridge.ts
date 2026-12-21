@@ -1,8 +1,8 @@
-import type { AgentTaskEvent } from '@shared/ai/runtime/agentTask'
-
 /**
  * Bridges the Phase 2 generic AgentRuntime into OpenAgent Core events.
  */
+import type { AgentTaskEvent } from '@shared/ai/runtime/agentTask'
+
 import { emitCoreEvent } from './singletons'
 
 export function createCoreAgentEventObserver(): (event: AgentTaskEvent) => void {

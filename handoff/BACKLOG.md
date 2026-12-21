@@ -54,3 +54,5 @@
 ## v0.1 后续开发进展
 
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。
+
+**2026-12-21 Phase 2 T33**：Agent Task 恢复 IPC/UI（`agent_task.*` + `AgentTaskRecoveryPanel`）与真实 WSL Hermes 闭环已验证（`agentRuntimeHermes.manual.test.ts` 1 passed，WorkBuddy 合成输入）；Windows 符号链接/路径测试失败已修复或隔离（[T33](status/T33.md)）。下一轮优先：真实模型 Planner/检查点续跑、Phase 3 工作台 UI 整合、Phase 4 Memory/Skills。
