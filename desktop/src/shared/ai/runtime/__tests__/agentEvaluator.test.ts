@@ -1,11 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  AgentEvaluator,
-  DEFAULT_AGENT_EVAL_SUITE,
-  evaluateCaseResult,
-  summarizeEvaluation
-} from '../agentEvaluator'
+import { AgentEvaluator, DEFAULT_AGENT_EVAL_SUITE, evaluateCaseResult, summarizeEvaluation } from '../agentEvaluator'
 
 describe('Agent Evaluator', () => {
   it('scores the default fixed suite deterministically', async () => {

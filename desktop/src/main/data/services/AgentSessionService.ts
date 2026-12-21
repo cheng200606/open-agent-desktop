@@ -472,7 +472,11 @@ export class AgentSessionService {
     )
     this.notifyReadModelChange([id], 'membership')
     const created = this.getById(id)
-    _onSessionCreated.fire({ sessionId: created.id, agentId: created.agentId ?? null, workspaceId: created.workspaceId })
+    _onSessionCreated.fire({
+      sessionId: created.id,
+      agentId: created.agentId ?? null,
+      workspaceId: created.workspaceId
+    })
     return created
   }
 

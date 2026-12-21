@@ -19,11 +19,7 @@ import {
 } from '@main/ai/core'
 import type { OpenAgentPluginRuntime } from '@main/ai/plugins/pluginRuntime'
 import type { OpenAgentPluginView, OpenAgentPluginsInfo } from '@shared/ai/openAgentPlugins'
-import type {
-  UnifiedPluginDescriptor,
-  UnifiedPluginState,
-  UnifiedPluginsSnapshot
-} from '@shared/ai/unifiedPlugins'
+import type { UnifiedPluginDescriptor, UnifiedPluginState, UnifiedPluginsSnapshot } from '@shared/ai/unifiedPlugins'
 
 export interface CherryCatalogLike {
   readonly id: string
@@ -91,10 +87,7 @@ export function toCherryDescriptor(
   }
 }
 
-export function toOpenAgentDescriptor(
-  view: OpenAgentPluginView,
-  developerMode: boolean
-): UnifiedPluginDescriptor {
+export function toOpenAgentDescriptor(view: OpenAgentPluginView, developerMode: boolean): UnifiedPluginDescriptor {
   return {
     id: view.id,
     family: 'openagent',
@@ -238,7 +231,8 @@ export class UnifiedPluginManager {
       await this.openAgent.install(input.target)
     } else {
       const cherry = this.getCherry()
-      if (!cherry?.installPackageDirect) throw new Error('Cherry PluginManagerService.installPackageDirect is not available')
+      if (!cherry?.installPackageDirect)
+        throw new Error('Cherry PluginManagerService.installPackageDirect is not available')
       const kind = input.kind ?? 'local_dir'
       await cherry.installPackageDirect({ kind, target: input.target })
     }
@@ -251,7 +245,10 @@ export class UnifiedPluginManager {
    * are rejected by the backend; OpenAgent plugins are removed from the local
    * plugin store and disabled first.
    */
-  async uninstall(input: { readonly family: 'cherry' | 'openagent'; readonly id: string }): Promise<UnifiedPluginsSnapshot> {
+  async uninstall(input: {
+    readonly family: 'cherry' | 'openagent'
+    readonly id: string
+  }): Promise<UnifiedPluginsSnapshot> {
     if (input.family === 'openagent') {
       await this.openAgent.uninstall(input.id)
       emitPluginLifecycle('plugin.unloaded', input.id, 'openagent')
@@ -264,7 +261,6 @@ export class UnifiedPluginManager {
     await this.reflectToCore()
     return this.snapshot()
   }
-
 }
 
 /**
@@ -297,5 +293,4 @@ export async function syncUnifiedPlugins(openAgent: OpenAgentPluginRuntime): Pro
   }
   const manager = new UnifiedPluginManager({ openAgent, cherry })
   return manager.reflectToCore()
-
 }

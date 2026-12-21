@@ -4,14 +4,14 @@
  * when preferences/services change.
  */
 import { application } from '@application'
-import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
-import { loggerService } from '@logger'
-
-import { onSessionCreated } from '@data/services/AgentSessionService'
 import { onSessionMessageSaved } from '@data/services/AgentSessionMessageService'
+import { onSessionCreated } from '@data/services/AgentSessionService'
+import { loggerService } from '@logger'
+import { getOpenAgentPluginRuntime } from '@main/ai/plugins/pluginRuntime'
+import { BaseService, DependsOn, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
+
 import { emitConversationCreated, emitMessageReceived, syncPluginCapabilities } from './bridgeImpl'
 import { syncCherryCapabilities } from './capabilitySources'
-import { getOpenAgentPluginRuntime } from '@main/ai/plugins/pluginRuntime'
 
 const logger = loggerService.withContext('OpenAgentCore')
 
@@ -24,7 +24,11 @@ export class OpenAgentCoreService extends BaseService {
     this.registerDisposable(
       onSessionCreated((event) => {
         try {
-          emitConversationCreated({ sessionId: event.sessionId, agentId: event.agentId, workspaceId: event.workspaceId })
+          emitConversationCreated({
+            sessionId: event.sessionId,
+            agentId: event.agentId,
+            workspaceId: event.workspaceId
+          })
         } catch {
           // Event observers must never break session creation.
         }
@@ -39,10 +43,7 @@ export class OpenAgentCoreService extends BaseService {
         }
       })
     )
-    for (const key of [
-      'app.computer_use.agent_control.enabled',
-      'app.browser.agent_control.enabled'
-    ] as const) {
+    for (const key of ['app.computer_use.agent_control.enabled', 'app.browser.agent_control.enabled'] as const) {
       this.registerDisposable(
         application.get('PreferenceService').subscribeChange(key, () => {
           void this.refresh(`preference:${key}`)

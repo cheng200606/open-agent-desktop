@@ -27,7 +27,9 @@ export const openAgentCoreHandlers: IpcHandlersFor<typeof openAgentCoreRequestSc
     return {
       capabilities: getCoreCapabilities().list(),
       eventCount: getCoreEventBus().count(),
-      toolNames: getCoreToolDispatcher().list().map((tool) => tool.name)
+      toolNames: getCoreToolDispatcher()
+        .list()
+        .map((tool) => tool.name)
     }
   },
   'openagent_core.refresh': async (): Promise<OpenAgentCoreInfo> => {
@@ -35,7 +37,9 @@ export const openAgentCoreHandlers: IpcHandlersFor<typeof openAgentCoreRequestSc
     return {
       capabilities: getCoreCapabilities().list(),
       eventCount: getCoreEventBus().count(),
-      toolNames: getCoreToolDispatcher().list().map((tool) => tool.name)
+      toolNames: getCoreToolDispatcher()
+        .list()
+        .map((tool) => tool.name)
     }
   },
   'openagent_core.events': async (input) => {

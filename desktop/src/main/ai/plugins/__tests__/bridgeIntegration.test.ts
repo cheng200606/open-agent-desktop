@@ -44,10 +44,7 @@ describe('UnifiedPluginManager + core capability bridge', () => {
         tools: [{ name: 'ping', description: 'ping' }]
       })
     )
-    fs.writeFileSync(
-      path.join(sourceDir, 'index.mjs'),
-      `export const tools = { ping: () => ({ pong: true }) }\n`
-    )
+    fs.writeFileSync(path.join(sourceDir, 'index.mjs'), `export const tools = { ping: () => ({ pong: true }) }\n`)
 
     await runtime.setDeveloperMode(true)
     await runtime.install(sourceDir)

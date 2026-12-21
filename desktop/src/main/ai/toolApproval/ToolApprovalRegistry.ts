@@ -1,5 +1,5 @@
-import { emitToolApprovalRequested, emitToolApprovalResolved } from '@main/ai/core'
 import { loggerService } from '@logger'
+import { emitToolApprovalRequested, emitToolApprovalResolved } from '@main/ai/core'
 import { Emitter, type Event } from '@main/core/lifecycle'
 
 const logger = loggerService.withContext('ToolApprovalRegistry')

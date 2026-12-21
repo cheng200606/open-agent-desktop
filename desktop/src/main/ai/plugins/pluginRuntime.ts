@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 import { application } from '@application'
+import { emitPluginLifecycle as emitPluginLifecycleFromRuntime, syncPluginCapabilities } from '@main/ai/core'
 import {
   OPENAGENT_PLUGIN_RISK_NOTICE,
   type OpenAgentPluginLogs,
@@ -25,7 +26,6 @@ import {
   type OpenAgentPluginsInfo
 } from '@shared/ai/openAgentPlugins'
 
-import { emitPluginLifecycle as emitPluginLifecycleFromRuntime, syncPluginCapabilities } from '@main/ai/core'
 import { copyPluginIntoStore, loadPluginManifest, PLUGIN_MANIFEST_FILENAME, resolvePluginFile } from './manifest'
 import { createPluginHandle, type PluginHandle } from './pluginHandles'
 

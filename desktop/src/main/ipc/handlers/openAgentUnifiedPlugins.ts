@@ -1,6 +1,6 @@
 import { application } from '@application'
-import { UnifiedPluginManager } from '@main/ai/plugins/UnifiedPluginManager'
 import { getOpenAgentPluginRuntime } from '@main/ai/plugins/pluginRuntime'
+import { UnifiedPluginManager } from '@main/ai/plugins/UnifiedPluginManager'
 import type { openAgentUnifiedPluginsRequestSchemas } from '@shared/ipc/schemas/openAgentUnifiedPlugins'
 import type { IpcHandlersFor } from '@shared/ipc/types'
 

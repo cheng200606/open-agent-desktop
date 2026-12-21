@@ -48,7 +48,13 @@ export interface OpenAgentEventPayloads {
   'tool.completed': { toolName: string; taskId?: string; callId?: string }
   'tool.failed': { toolName: string; taskId?: string; callId?: string; error?: string }
   'tool.approval.requested': { toolName: string; approvalId: string; sessionId?: string; callId?: string }
-  'tool.approval.resolved': { toolName: string; approvalId: string; sessionId?: string; approved: boolean; reason?: string }
+  'tool.approval.resolved': {
+    toolName: string
+    approvalId: string
+    sessionId?: string
+    approved: boolean
+    reason?: string
+  }
   'agent.reflected': { taskId?: string; summary?: string }
   'memory.updated': { memoryId?: string; scope?: string; action?: string }
   'plugin.loaded': { pluginId: string; kind?: string }

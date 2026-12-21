@@ -21,7 +21,10 @@ import {
   type AgentTaskState
 } from '@shared/ai/runtime/agentTask'
 
-export type AgentPlanner = (input: { readonly goal: string; readonly attempt: number }) => Promise<AgentPlan> | AgentPlan
+export type AgentPlanner = (input: {
+  readonly goal: string
+  readonly attempt: number
+}) => Promise<AgentPlan> | AgentPlan
 
 export type AgentStepExecutor = (input: {
   readonly task: AgentTaskRecord
@@ -34,7 +37,9 @@ export type AgentReflector = (input: {
   readonly task: AgentTaskRecord
   readonly attempt: number
   readonly error?: string
-}) => Promise<{ readonly shouldRetry: boolean; readonly note?: string }> | { readonly shouldRetry: boolean; readonly note?: string }
+}) =>
+  | Promise<{ readonly shouldRetry: boolean; readonly note?: string }>
+  | { readonly shouldRetry: boolean; readonly note?: string }
 
 export interface AgentRuntimeOptions {
   readonly planner: AgentPlanner
@@ -46,7 +51,11 @@ export interface AgentRuntimeOptions {
   readonly onEvent?: (event: AgentTaskEvent) => void
   readonly onTaskChange?: (task: AgentTaskRecord) => void
   /** Optional durable store; when provided every task update is persisted. */
-  readonly store?: { create(task: AgentTaskRecord): unknown; save(task: AgentTaskRecord): unknown; appendEvent(taskId: string, event: AgentTaskEvent): void }
+  readonly store?: {
+    create(task: AgentTaskRecord): unknown
+    save(task: AgentTaskRecord): unknown
+    appendEvent(taskId: string, event: AgentTaskEvent): void
+  }
 }
 
 export interface AgentRunResult {
@@ -117,12 +126,14 @@ export class AgentRuntime {
    */
   async run(goal: string, existing?: AgentTaskRecord): Promise<AgentRunResult> {
     const events: AgentTaskEvent[] = []
-    let task = existing ?? createAgentTask({
-      id: this.generateTaskId(),
-      goal,
-      maxAttempts: this.maxAttempts,
-      createdAt: this.now()
-    })
+    let task =
+      existing ??
+      createAgentTask({
+        id: this.generateTaskId(),
+        goal,
+        maxAttempts: this.maxAttempts,
+        createdAt: this.now()
+      })
     this.currentTaskId = task.id
     if (!existing) {
       try {

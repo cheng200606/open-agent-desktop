@@ -86,7 +86,10 @@ describe('OpenAgent Core event bus', () => {
 
     const replayed: OpenAgentEvent[] = []
     bus.replay({ sinceId: first.id, name: 'tool.called' }, (event) => replayed.push(event))
-    expect(replayed.map((event) => (event as OpenAgentEvent<'tool.called'>).payload.toolName)).toEqual(['ignored', 'after'])
+    expect(replayed.map((event) => (event as OpenAgentEvent<'tool.called'>).payload.toolName)).toEqual([
+      'ignored',
+      'after'
+    ])
   })
 
   it('caps history and exposes typed core event names', () => {

@@ -4,12 +4,12 @@ import path from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { getCoreToolDispatcher, registerCoreTool, resetCoreBridgeForTest } from '@main/ai/core'
 import { AgentTaskStore } from '@shared/ai/runtime/agentTaskStore'
 
-import { createPersistedRuntime, type RunningFixture } from './helpers/runtimeFixture'
-import { createExplicitStepPlanner, createCoreToolExecutor, listRuntimeTools } from '../localToolRuntime'
 import { AgentRuntime } from '../agentRuntime'
-import { getCoreToolDispatcher, registerCoreTool, resetCoreBridgeForTest } from '@main/ai/core'
+import { createExplicitStepPlanner, createCoreToolExecutor, listRuntimeTools } from '../localToolRuntime'
+import { createPersistedRuntime, type RunningFixture } from './helpers/runtimeFixture'
 
 const fixtures: RunningFixture[] = []
 
@@ -47,7 +47,12 @@ describe('AgentRuntime persistence and recovery', () => {
       updatedAt: '2026-12-21T00:00:00.000Z'
     }
     store.create(interrupted)
-    store.appendEvent(interrupted.id, { type: 'state.changed', at: '2026-12-21T00:00:01.000Z', from: 'PLANNING', to: 'RUNNING' })
+    store.appendEvent(interrupted.id, {
+      type: 'state.changed',
+      at: '2026-12-21T00:00:01.000Z',
+      from: 'PLANNING',
+      to: 'RUNNING'
+    })
 
     const recovered = store.recoverInterrupted()
     expect(recovered).toHaveLength(1)
@@ -92,15 +97,17 @@ describe('local tool-backed runtime integration', () => {
     expect(listRuntimeTools().tools).toContain('echo_sum')
 
     const runtime = new AgentRuntime({
-      planner: createExplicitStepPlanner([
-        { title: 'compute sum', toolName: 'echo_sum' }
-      ]),
-      executor: createCoreToolExecutor({ stepInputs: { 'echo_sum': { a: 2, b: 3 } } })
+      planner: createExplicitStepPlanner([{ title: 'compute sum', toolName: 'echo_sum' }]),
+      executor: createCoreToolExecutor({ stepInputs: { echo_sum: { a: 2, b: 3 } } })
     })
     const result = await runtime.run('add numbers')
     expect(result.succeeded).toBe(true)
     expect(result.task.plan?.steps[0]?.status).toBe('completed')
-    expect(getCoreToolDispatcher().list().map((tool) => tool.name)).toContain('echo_sum')
+    expect(
+      getCoreToolDispatcher()
+        .list()
+        .map((tool) => tool.name)
+    ).toContain('echo_sum')
   })
 
   it('fails the agent task when the named tool is not registered and reports the error', async () => {
@@ -116,7 +123,6 @@ describe('local tool-backed runtime integration', () => {
   })
 })
 
-
 describe('AgentTaskStore crash tail tolerance', () => {
   it('ignores a partial trailing JSON line left by a crash', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-agent-crash-'))
@@ -131,7 +137,12 @@ describe('AgentTaskStore crash tail tolerance', () => {
         createdAt: '2026-12-21T00:00:00.000Z',
         updatedAt: '2026-12-21T00:00:00.000Z'
       })
-      store.appendEvent('crashed-task', { type: 'state.changed', at: '2026-12-21T00:00:01.000Z', from: 'PLANNING', to: 'RUNNING' })
+      store.appendEvent('crashed-task', {
+        type: 'state.changed',
+        at: '2026-12-21T00:00:01.000Z',
+        from: 'PLANNING',
+        to: 'RUNNING'
+      })
 
       // Simulate a torn trailing record.
       const eventsFile = path.join(dir, 'crashed-task', 'events.jsonl')

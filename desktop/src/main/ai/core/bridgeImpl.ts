@@ -61,7 +61,8 @@ export function createTaskCoreEventObserver(emit: CoreEmitter = emitCoreEvent): 
       }
       case 'tool.event': {
         const toolName = event.payload.name
-        if (event.payload.status === 'started') emit('tool.called', { toolName, taskId: event.taskId }, { traceId, source })
+        if (event.payload.status === 'started')
+          emit('tool.called', { toolName, taskId: event.taskId }, { traceId, source })
         if (event.payload.status === 'completed') {
           emit('tool.completed', { toolName, taskId: event.taskId }, { traceId, source })
         }
@@ -197,7 +198,6 @@ export async function dispatchRegisteredTool(name: string, input: unknown): Prom
 
 export type { TaskRecord }
 
-
 /** Maps a tool approval request into the unified event bus. */
 export function emitToolApprovalRequested(input: {
   approvalId: string
@@ -273,7 +273,6 @@ export function emitMessageReceived(input: {
     { source: 'agentSession', traceId: input.sessionId }
   )
 }
-
 
 /** Maps an MCP tool invocation into core tool events. */
 export function emitToolCalled(input: { toolName: string; source?: string }): void {

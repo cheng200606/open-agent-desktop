@@ -3945,7 +3945,11 @@ export class AgentSessionMessageService {
     const result = application.get('DbService').withWriteTx(persist)
     if (result.supersededContexts?.length) agentSessionContextService.notifyReclaimable(result.supersededContexts)
     if (!params.stageFollowup) this.publishSavedMessage(params.sessionId, result, publishDataChange)
-    _onSessionMessageSaved.fire({ sessionId: result.entity.sessionId, messageId: result.entity.id, role: result.entity.role })
+    _onSessionMessageSaved.fire({
+      sessionId: result.entity.sessionId,
+      messageId: result.entity.id,
+      role: result.entity.role
+    })
     return result.entity
   }
 

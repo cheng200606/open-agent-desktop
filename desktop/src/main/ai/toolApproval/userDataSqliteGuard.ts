@@ -303,7 +303,9 @@ function normalizeForComparison(value: string, platform: NodeJS.Platform): strin
 
 // The parser leaves expanded words undecoded; dropping quotes keeps literal `$HOME` and `${HOME}` prefixes resolvable.
 function shellWordText(word: CommandWord): string {
-  return word.value ?? word.raw.replace(/["']/g, '')
+  const raw = word.raw.replace(/["']/g, '')
+  if (process.platform === 'win32' && raw.includes('\\')) return raw
+  return word.value ?? raw
 }
 
 function isBundledInterpreter(value: string): boolean {
@@ -337,7 +339,17 @@ function shellPathCandidates(word: string): string[] {
   const candidates = [word]
   const assignmentIndex = word.indexOf('=')
   if (assignmentIndex >= 0) candidates.push(word.slice(assignmentIndex + 1))
+  // Windows absolute paths passed to a Bash parser lose separators to backslash escapes.
+  for (const candidate of [...candidates]) {
+    const repaired = repairWindowsPath(candidate)
+    if (repaired && repaired !== candidate) candidates.push(repaired)
+  }
   return [...new Set(candidates.filter(Boolean))]
+}
+
+function repairWindowsPath(value: string): string | undefined {
+  if (!/^[A-Za-z]:(?:[^\\/]|$)/.test(value) || !value.includes('\\')) return undefined
+  return value.replace(/(^[A-Za-z]:)([^\\/].*)$/, '$1\\$2')
 }
 
 function looksLikeSqliteLiteral(value: string): boolean {

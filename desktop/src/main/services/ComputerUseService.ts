@@ -13,8 +13,8 @@ import {
   type ObserveInput,
   type PermissionStatus
 } from '@cherrystudio/computer-use'
-import { emitToolCalled, emitToolCompleted, emitToolFailed } from '@main/ai/core'
 import { loggerService } from '@logger'
+import { emitToolCalled, emitToolCompleted, emitToolFailed } from '@main/ai/core'
 import { BaseService, Emitter, Injectable, Phase, ServicePhase } from '@main/core/lifecycle'
 import { computerUseAppIconSchema, type ComputerUseControl, type ControlStatus } from '@shared/ipc/schemas/computerUse'
 

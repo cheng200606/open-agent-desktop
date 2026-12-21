@@ -91,7 +91,11 @@ describe('syncCherryCapabilities', () => {
   it('replaces previous Cherry-sourced entries on resync without duplicates', async () => {
     await syncCherryCapabilities()
     await syncCherryCapabilities()
-    expect(getCoreCapabilities().list().filter((item) => item.id === 'model:openai')).toHaveLength(1)
+    expect(
+      getCoreCapabilities()
+        .list()
+        .filter((item) => item.id === 'model:openai')
+    ).toHaveLength(1)
     expect(getCoreCapabilities().list()).toHaveLength(7)
   })
 })

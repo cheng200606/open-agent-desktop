@@ -11,7 +11,9 @@ import {
 
 import { AgentRuntime, createStaticPlanner } from './agentRuntime'
 
-export async function runDefaultAgentEvaluation(suite: readonly EvaluationTaskCase[] = DEFAULT_AGENT_EVAL_SUITE): Promise<AgentEvaluationReport> {
+export async function runDefaultAgentEvaluation(
+  suite: readonly EvaluationTaskCase[] = DEFAULT_AGENT_EVAL_SUITE
+): Promise<AgentEvaluationReport> {
   const evaluator = new AgentEvaluator({
     suite,
     runCase: async (testCase) => {

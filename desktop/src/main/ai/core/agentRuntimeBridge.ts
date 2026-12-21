@@ -1,8 +1,9 @@
+import type { AgentTaskEvent } from '@shared/ai/runtime/agentTask'
+
 /**
  * Bridges the Phase 2 generic AgentRuntime into OpenAgent Core events.
  */
 import { emitCoreEvent } from './singletons'
-import type { AgentTaskEvent } from '@shared/ai/runtime/agentTask'
 
 export function createCoreAgentEventObserver(): (event: AgentTaskEvent) => void {
   return (event) => {
@@ -26,7 +27,10 @@ export function createCoreAgentEventObserver(): (event: AgentTaskEvent) => void 
         case 'plan.updated':
           emitCoreEvent(
             'task.planned',
-            { taskId: 'agent-runtime', ...(event.message ? { stepCount: Number.parseInt(event.message, 10) || 0 } : {}) },
+            {
+              taskId: 'agent-runtime',
+              ...(event.message ? { stepCount: Number.parseInt(event.message, 10) || 0 } : {})
+            },
             { source: 'agentRuntime' }
           )
           break

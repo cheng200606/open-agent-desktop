@@ -305,19 +305,24 @@ describe('approval-bound atomic commit', () => {
   })
 
   it('requires file identity to prove an identical-content replacement after a crash', () => {
-    const input=baseInput()
-    const target=path.join(targetRoot,'report.md')
-    const baseline=path.join(targetRoot,'old.md')
-    fs.writeFileSync(baseline,CANDIDATE)
-    const onTempCreated=vi.fn<NonNullable<CommitApprovedInput['onTempCreated']>>()
-    expect(commitApprovedWrite({...input,onTempCreated}).ok).toBe(true)
-    const [temp]=onTempCreated.mock.calls[0]
-    const intent={targetRoot,targetPath:'report.md',candidateHash:hashContent(CANDIDATE),baseHash:hashContent(CANDIDATE)}
+    const input = baseInput()
+    const target = path.join(targetRoot, 'report.md')
+    const baseline = path.join(targetRoot, 'old.md')
+    fs.writeFileSync(baseline, CANDIDATE)
+    const onTempCreated = vi.fn<NonNullable<CommitApprovedInput['onTempCreated']>>()
+    expect(commitApprovedWrite({ ...input, onTempCreated }).ok).toBe(true)
+    const [temp] = onTempCreated.mock.calls[0]
+    const intent = {
+      targetRoot,
+      targetPath: 'report.md',
+      candidateHash: hashContent(CANDIDATE),
+      baseHash: hashContent(CANDIDATE)
+    }
     expect(reconcileCommitOnRestart(intent).outcome).toBe('manual_check')
-    expect(reconcileCommitOnRestart({...intent,temp}).outcome).toBe('committed')
-    fs.renameSync(target,path.join(targetRoot,`.report.md.${temp.suffix}.tmp`))
-    fs.renameSync(baseline,target)
-    expect(reconcileCommitOnRestart({...intent,temp}).outcome).toBe('not_committed')
+    expect(reconcileCommitOnRestart({ ...intent, temp }).outcome).toBe('committed')
+    fs.renameSync(target, path.join(targetRoot, `.report.md.${temp.suffix}.tmp`))
+    fs.renameSync(baseline, target)
+    expect(reconcileCommitOnRestart({ ...intent, temp }).outcome).toBe('not_committed')
   })
 
   it('reports not_committed when the baseline is unchanged and manual_check on unrelated target content', () => {

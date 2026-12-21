@@ -56,7 +56,12 @@ export interface AgentEvaluatorOptions {
 export const DEFAULT_AGENT_EVAL_SUITE: readonly EvaluationTaskCase[] = [
   { id: 'single-step-success', goal: 'Summarize one file', expectedSteps: 1, simulate: 'success' },
   { id: 'multi-step-success', goal: 'Summarize and verify three files', expectedSteps: 3, simulate: 'success' },
-  { id: 'retry-recovery', goal: 'Recover from a transient tool failure', expectedSteps: 1, simulate: 'retry-then-success' },
+  {
+    id: 'retry-recovery',
+    goal: 'Recover from a transient tool failure',
+    expectedSteps: 1,
+    simulate: 'retry-then-success'
+  },
   { id: 'terminal-failure', goal: 'Fail cleanly when work is invalid', expectedSteps: 1, simulate: 'fail' }
 ]
 

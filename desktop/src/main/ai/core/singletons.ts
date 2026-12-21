@@ -38,7 +38,11 @@ export function getCoreToolDispatcher(): OpenAgentToolDispatcher {
 export function emitCoreEvent<TName extends OpenAgentEventName>(
   name: TName,
   payload: OpenAgentEventPayloads[TName],
-  options: { readonly traceId?: string; readonly source?: string; readonly onError?: OpenAgentEventEmitOptions['onError'] } = {}
+  options: {
+    readonly traceId?: string
+    readonly source?: string
+    readonly onError?: OpenAgentEventEmitOptions['onError']
+  } = {}
 ): OpenAgentEvent<TName> {
   const event = createCoreEvent(name, payload, {
     traceId: options.traceId,

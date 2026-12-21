@@ -127,7 +127,9 @@ describe('UnifiedPluginManager', () => {
 
   it('emits lifecycle events for OpenAgent toggle and delegates setEnabled', async () => {
     const openAgent = {
-      getInfo: vi.fn(async () => openAgentInfo({ developerMode: true, plugins: [openAgentView({ enabled: false, status: 'stopped' })] })),
+      getInfo: vi.fn(async () =>
+        openAgentInfo({ developerMode: true, plugins: [openAgentView({ enabled: false, status: 'stopped' })] })
+      ),
       setEnabled: vi.fn(async () => undefined),
       setDeveloperMode: vi.fn(async () => undefined)
     }
@@ -144,7 +146,6 @@ describe('UnifiedPluginManager', () => {
     await expect(manager.setCherryEnabled('builtin.vcs', false)).rejects.toThrow('Cherry PluginManagerService')
   })
 })
-
 
 describe('UnifiedPluginManager install/uninstall', () => {
   it('routes install and uninstall to the correct backend and emits lifecycle', async () => {

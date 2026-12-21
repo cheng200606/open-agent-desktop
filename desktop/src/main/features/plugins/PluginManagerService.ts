@@ -13,8 +13,8 @@ import { mcpServerService, type PluginMcpChanges } from '@data/services/McpServe
 import { pluginComponentService } from '@data/services/PluginComponentService'
 import { pluginInstallationService } from '@data/services/PluginInstallationService'
 import { pluginStorageService } from '@data/services/PluginStorageService'
-import { emitPluginLifecycle } from '@main/ai/core'
 import { loggerService } from '@logger'
+import { emitPluginLifecycle } from '@main/ai/core'
 import { skillService, type PreparedPluginSkillsSync } from '@main/ai/skills/SkillService'
 import { BaseService, DependsOn, Injectable, LifecycleState, Phase, ServicePhase } from '@main/core/lifecycle'
 import { getBuiltinServerPlugins, parseServerPluginManifest } from '@main/services/plugins/registerBuiltinPlugins'
@@ -1577,7 +1577,11 @@ export class PluginManagerService extends BaseService {
   private emitLifecycleForState(summary: PluginDescriptorSummary): void {
     try {
       const enabled = summary.installState === 'installed-enabled' && summary.runtimeState !== 'faulted'
-      emitPluginLifecycle(enabled ? 'plugin.loaded' : 'plugin.unloaded', summary.id, summary.builtin ? 'cherry-builtin' : 'cherry-package')
+      emitPluginLifecycle(
+        enabled ? 'plugin.loaded' : 'plugin.unloaded',
+        summary.id,
+        summary.builtin ? 'cherry-builtin' : 'cherry-package'
+      )
     } catch {
       // Observers must never alter Cherry plugin state transitions.
     }

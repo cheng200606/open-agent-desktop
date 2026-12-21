@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { AgentRuntime, createStaticPlanner } from '../../agentRuntime'
 import { AgentTaskStore } from '@shared/ai/runtime/agentTaskStore'
+
+import { AgentRuntime, createStaticPlanner } from '../../agentRuntime'
 
 export interface RunningFixture {
   readonly dir: string
@@ -16,12 +17,14 @@ export interface RunningFixture {
  * Builds an AgentRuntime backed by a temporary durable AgentTaskStore.
  * Used by persistence/recovery tests.
  */
-export function createPersistedRuntime(options: {
-  readonly steps?: readonly string[]
-  readonly maxAttempts?: number
-  readonly onTaskChange?: (task: unknown) => void
-  readonly failFirstAttempts?: number
-} = {}): RunningFixture {
+export function createPersistedRuntime(
+  options: {
+    readonly steps?: readonly string[]
+    readonly maxAttempts?: number
+    readonly onTaskChange?: (task: unknown) => void
+    readonly failFirstAttempts?: number
+  } = {}
+): RunningFixture {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oa-agent-runtime-'))
   const store = new AgentTaskStore({ baseDir: dir })
   let attempts = 0

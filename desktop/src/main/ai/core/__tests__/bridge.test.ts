@@ -100,9 +100,17 @@ describe('OpenAgent Core plugin capability sync', () => {
       await runtime.setEnabled('core-test', true)
       await syncPluginCapabilities(runtime)
 
-      expect(getCoreCapabilities().list({ kind: 'plugin' }).map((item) => item.id)).toContain('plugin:core-test')
+      expect(
+        getCoreCapabilities()
+          .list({ kind: 'plugin' })
+          .map((item) => item.id)
+      ).toContain('plugin:core-test')
       const toolName = 'openagent_core_test_sum'
-      expect(getCoreToolDispatcher().list().map((item) => item.name)).toContain(toolName)
+      expect(
+        getCoreToolDispatcher()
+          .list()
+          .map((item) => item.name)
+      ).toContain(toolName)
 
       const result = await dispatchCoreTool(toolName, { a: 2, b: 5 })
       expect(result.ok).toBe(true)
@@ -110,7 +118,11 @@ describe('OpenAgent Core plugin capability sync', () => {
 
       await runtime.setEnabled('core-test', false)
       await syncPluginCapabilities(runtime)
-      expect(getCoreToolDispatcher().list().map((item) => item.name)).not.toContain(toolName)
+      expect(
+        getCoreToolDispatcher()
+          .list()
+          .map((item) => item.name)
+      ).not.toContain(toolName)
       expect(getCoreCapabilities().list({ kind: 'plugin' })).toHaveLength(1)
     } finally {
       await runtime.stopAll()
@@ -119,7 +131,6 @@ describe('OpenAgent Core plugin capability sync', () => {
     }
   })
 })
-
 
 describe('OpenAgent Core session and approval events', () => {
   it('emits conversation.created and message.received', async () => {
@@ -141,7 +152,13 @@ describe('OpenAgent Core session and approval events', () => {
 
   it('emits tool approval request and resolution events', async () => {
     emitToolApprovalRequested({ approvalId: 'ap-1', toolName: 'bash', sessionId: 's-2', callId: 'c-1' })
-    emitToolApprovalResolved({ approvalId: 'ap-1', toolName: 'bash', sessionId: 's-2', approved: false, reason: 'nope' })
+    emitToolApprovalResolved({
+      approvalId: 'ap-1',
+      toolName: 'bash',
+      sessionId: 's-2',
+      approved: false,
+      reason: 'nope'
+    })
     await new Promise((resolve) => setTimeout(resolve, 10))
     const bus = getCoreEventBus()
     const requested = bus.history({ name: 'tool.approval.requested' })[0] as
@@ -154,7 +171,6 @@ describe('OpenAgent Core session and approval events', () => {
     expect(resolved?.payload).toMatchObject({ approved: false, reason: 'nope' })
   })
 })
-
 
 describe('OpenAgent Core tool events', () => {
   it('emits called/completed/failed with source metadata', async () => {

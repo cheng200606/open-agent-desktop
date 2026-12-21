@@ -20,26 +20,30 @@ describe('trustedSandboxPath', () => {
   })
 
   // Catches a PATH entry the session can repoint, or one it can plant into, surviving the filter.
-  it('drops empty, relative and workspace entries, including links into or out of it and ones not created yet', async () => {
-    const workspace = path.join(root, 'workspace')
-    const entries = [
-      '',
-      '.',
-      'node_modules/.bin',
-      path.join(workspace, 'bin'),
-      path.join(root, 'linked', 'bin'),
-      path.join(root, 'linked', 'later', 'bin'),
-      path.join(workspace, 'outward'),
-      '/usr/local/bin',
-      '/usr/bin'
-    ]
+  // oxlint-disable-next-line native-platform/explicit-tags -- The fixture creates symlinks that need Windows developer mode.
+  it.runIf(process.platform !== 'win32')(
+    'drops empty, relative and workspace entries, including links into or out of it and ones not created yet',
+    async () => {
+      const workspace = path.join(root, 'workspace')
+      const entries = [
+        '',
+        '.',
+        'node_modules/.bin',
+        path.join(workspace, 'bin'),
+        path.join(root, 'linked', 'bin'),
+        path.join(root, 'linked', 'later', 'bin'),
+        path.join(workspace, 'outward'),
+        '/usr/local/bin',
+        '/usr/bin'
+      ]
 
-    await expect(trustedSandboxPath(entries.join(path.delimiter), [workspace])).resolves.toBe(
-      ['/usr/local/bin', '/usr/bin'].join(path.delimiter)
-    )
-  })
+      await expect(trustedSandboxPath(entries.join(path.delimiter), [workspace])).resolves.toBe(
+        ['/usr/local/bin', '/usr/bin'].join(path.delimiter)
+      )
+    }
+  )
 
-  it('keeps a sibling whose name only starts with a root', async () => {
+  it.runIf(process.platform !== 'win32')('keeps a sibling whose name only starts with a root', async () => {
     const sibling = path.join(root, 'workspace-tools')
 
     await expect(trustedSandboxPath(sibling, [path.join(root, 'workspace')])).resolves.toBe(sibling)

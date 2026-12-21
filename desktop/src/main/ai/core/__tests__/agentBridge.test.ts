@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { AgentRuntime, createStaticPlanner } from '@main/ai/runtime/agentRuntime'
+
 import { createCoreAgentEventObserver, getCoreEventBus, resetCoreBridgeForTest } from '..'
 
 describe('AgentRuntime core event bridge', () => {

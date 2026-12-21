@@ -1217,7 +1217,14 @@ export class McpRuntimeService extends BaseService {
             }
             return outcome
           }
-          const result = await this.finalizeToolResult(server, name, toolCallId, outcome.result, appResourceUri, onAppResult)
+          const result = await this.finalizeToolResult(
+            server,
+            name,
+            toolCallId,
+            outcome.result,
+            appResourceUri,
+            onAppResult
+          )
           try {
             emitToolCompleted({ toolName: `${server.id}:${name}`, source: 'mcp' })
           } catch {
@@ -1236,7 +1243,11 @@ export class McpRuntimeService extends BaseService {
         return { kind: 'complete', result }
       } catch (error) {
         try {
-          emitToolFailed({ toolName: `${server.id}:${name}`, source: 'mcp', error: error instanceof Error ? error.message : String(error) })
+          emitToolFailed({
+            toolName: `${server.id}:${name}`,
+            source: 'mcp',
+            error: error instanceof Error ? error.message : String(error)
+          })
         } catch {
           // Event observers must never break failure handling.
         }

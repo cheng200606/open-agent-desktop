@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -2121,8 +2121,17 @@ describe('local protocol processes', () => {
     ['terminal-missing', 'missing-fixture-executable', 1]
   ])('executes %s with the approved command semantics and useful diagnostics', async (scenario, expected, exitCode) => {
     const { connection, events, text } = create('acp', scenario)
-    if (scenario === 'terminal-path')
-      await symlink(process.execPath, path.join(cwd, `node with spaces${path.extname(process.execPath)}`))
+    if (scenario === 'terminal-path') {
+      const target = path.join(cwd, `node with spaces${path.extname(process.execPath)}`)
+      // Windows without Developer Mode refuses file symlinks (EPERM); copy the runtime binary instead
+      // so the "path with spaces" contract is still exercised without elevated privileges.
+      try {
+        await symlink(process.execPath, target)
+      } catch (error) {
+        if (process.platform !== 'win32' || (error as NodeJS.ErrnoException).code !== 'EPERM') throw error
+        await copyFile(process.execPath, target)
+      }
+    }
     await connection.start(cwd)
     const sending = connection.send(input)
     const approval = await waitForApproval(events)

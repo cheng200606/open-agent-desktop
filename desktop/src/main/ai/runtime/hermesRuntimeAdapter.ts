@@ -1,3 +1,5 @@
+import type { AgentPlan } from '@shared/ai/runtime/agentTask'
+
 /**
  * Optional Hermes ACP-backed Planner/Executor adapter for the Phase 2
  * generic AgentRuntime.
@@ -9,9 +11,7 @@
  * bridge without touching the workbench contract.
  */
 import type { TaskAcpBridge, RuntimeTurnEvent } from './acp/taskAcpBridge'
-
 import type { AgentPlanner, AgentStepExecutor } from './agentRuntime'
-import type { AgentPlan } from '@shared/ai/runtime/agentTask'
 
 export interface HermesRuntimeAdapterOptions {
   readonly bridge: TaskAcpBridge
@@ -41,10 +41,7 @@ export interface HermesRuntimeOutcome {
  * normalized outcome. It never approves or commits files; that remains the
  * host's job (as in the file task workbench).
  */
-export async function runHermesTurn(
-  options: HermesRuntimeAdapterOptions,
-  goal: string
-): Promise<HermesRuntimeOutcome> {
+export async function runHermesTurn(options: HermesRuntimeAdapterOptions, goal: string): Promise<HermesRuntimeOutcome> {
   const events: RuntimeTurnEvent[] = []
   const lease = await options.bridge.acquireSession({
     runtime: options.sessionInput?.runtime ?? 'hermes',

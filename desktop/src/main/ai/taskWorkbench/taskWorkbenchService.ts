@@ -881,7 +881,8 @@ export class TaskWorkbenchOrchestrator {
         }
         const { targetPath, candidateHash, baseHash } = intent.payload
         const context = this.store.getApprovalContext(task.id)
-        const taskTargetRoot = this.targetRootForTask?.(task) ?? this.store.getTargetRoot(task.id) ?? context?.targetRoot
+        const taskTargetRoot =
+          this.targetRootForTask?.(task) ?? this.store.getTargetRoot(task.id) ?? context?.targetRoot
         if (!taskTargetRoot) {
           results.push(await this.fail(task.id, 'write_failed', 'Missing target directory; manual check required'))
           continue

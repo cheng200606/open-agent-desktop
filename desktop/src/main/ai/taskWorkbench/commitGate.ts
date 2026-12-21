@@ -187,7 +187,7 @@ function fileIdentity(stat: fs.BigIntStats): string {
   return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`
 }
 
-function resolveCommitTemp(root:string,target:string,temp:CommitTemp):string {
+function resolveCommitTemp(root: string, target: string, temp: CommitTemp): string {
   if (!/^\d+\.[a-f0-9]{12}$/.test(temp.suffix) || path.relative(root, fs.realpathSync.native(root)) !== '') {
     throw new Error('Invalid temporary file or changed workspace')
   }
@@ -197,7 +197,7 @@ function resolveCommitTemp(root:string,target:string,temp:CommitTemp):string {
 
 /** Remove only the file opened for this approval, never a directory-wide name match. */
 export function cleanupInterruptedCommit(root: string, target: string, hash: string, temp: CommitTemp): void {
-  const file = resolveCommitTemp(root,target,temp)
+  const file = resolveCommitTemp(root, target, temp)
   const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false })
   if (!stat) return
   if (!stat.isFile() || stat.nlink !== 1n || fileIdentity(stat) !== temp.identity || sha256File(file) !== hash) {
@@ -336,21 +336,21 @@ export function reconcileCommitOnRestart(input: {
 }): { outcome: ReconcileOutcome; detail: string } {
   let target: ReturnType<typeof existingTargetHash>
   try {
-    const destination=resolveWorkspacePath(input.targetRoot, input.targetPath)
+    const destination = resolveWorkspacePath(input.targetRoot, input.targetPath)
     target = existingTargetHash(destination)
     // Equal hashes alone cannot show whether the atomic rename happened.
     if (target.exists && target.sha256 === input.candidateHash && input.baseHash === input.candidateHash) {
       if (input.temp) {
-        const tempPath=resolveCommitTemp(input.targetRoot,input.targetPath,input.temp)
-        const stat=fs.lstatSync(tempPath,{bigint:true,throwIfNoEntry:false})
-        if (stat && stat.isFile() && fileIdentity(stat)===input.temp.identity) {
-          return {outcome:'not_committed',detail:'Approved temporary file has not been renamed'}
+        const tempPath = resolveCommitTemp(input.targetRoot, input.targetPath, input.temp)
+        const stat = fs.lstatSync(tempPath, { bigint: true, throwIfNoEntry: false })
+        if (stat && stat.isFile() && fileIdentity(stat) === input.temp.identity) {
+          return { outcome: 'not_committed', detail: 'Approved temporary file has not been renamed' }
         }
-        if (!stat && fileIdentity(fs.lstatSync(destination,{bigint:true}))===input.temp.identity) {
-          return {outcome:'committed',detail:'Target identity and content match the approved replacement'}
+        if (!stat && fileIdentity(fs.lstatSync(destination, { bigint: true })) === input.temp.identity) {
+          return { outcome: 'committed', detail: 'Target identity and content match the approved replacement' }
         }
       }
-      return {outcome:'manual_check',detail:'Identical content without proof of replacement'}
+      return { outcome: 'manual_check', detail: 'Identical content without proof of replacement' }
     }
   } catch (error) {
     return { outcome: 'manual_check', detail: (error as Error).message }

@@ -1,3 +1,4 @@
+import { dispatchCoreTool, getCoreCapabilities, getCoreToolDispatcher } from '@main/ai/core'
 /**
  * Local tool-backed Planner/Executor for the Phase 2 generic AgentRuntime.
  *
@@ -7,12 +8,8 @@
  * integration point; model-backed planners can replace it without changing
  * AgentRuntime.
  */
-import type {
-  OpenAgentCapabilityDescriptor
-} from '@shared/ai/core'
+import type { OpenAgentCapabilityDescriptor } from '@shared/ai/core'
 import type { AgentPlan, AgentStep } from '@shared/ai/runtime/agentTask'
-
-import { dispatchCoreTool, getCoreCapabilities, getCoreToolDispatcher } from '@main/ai/core'
 
 import type { AgentPlanner, AgentStepExecutor } from './agentRuntime'
 
@@ -49,10 +46,12 @@ export function createExplicitStepPlanner(steps: readonly LocalToolPlanStep[]): 
  * names a registered tool. Steps without a tool are treated as no-op manual
  * steps and complete successfully (useful for planning/verification steps).
  */
-export function createCoreToolExecutor(options: {
-  readonly stepInputs?: Readonly<Record<string, unknown>>
-  readonly onToolEvent?: (event: { readonly stepId: string; readonly toolName: string; readonly ok: boolean }) => void
-} = {}): AgentStepExecutor {
+export function createCoreToolExecutor(
+  options: {
+    readonly stepInputs?: Readonly<Record<string, unknown>>
+    readonly onToolEvent?: (event: { readonly stepId: string; readonly toolName: string; readonly ok: boolean }) => void
+  } = {}
+): AgentStepExecutor {
   return async ({ step }) => {
     if (!step.toolName) return { ok: true, summary: 'no-op step' }
     const input = options.stepInputs?.[step.id] ?? options.stepInputs?.[step.toolName] ?? {}
@@ -75,14 +74,20 @@ export function listRuntimeTools(): {
   readonly capabilities: readonly OpenAgentCapabilityDescriptor[]
 } {
   return {
-    tools: getCoreToolDispatcher().list().map((tool) => tool.name),
+    tools: getCoreToolDispatcher()
+      .list()
+      .map((tool) => tool.name),
     capabilities: getCoreCapabilities().list({ kind: 'tool' })
   }
 }
 
 /** Builds a simple plan from registered tools (diagnostic/fallback planner). */
 export function createToolDiscoveryPlanner(stepTitles: readonly string[]): AgentPlanner {
-  const registered = new Set(getCoreToolDispatcher().list().map((tool) => tool.name))
+  const registered = new Set(
+    getCoreToolDispatcher()
+      .list()
+      .map((tool) => tool.name)
+  )
   const steps: AgentStep[] = stepTitles.map((title, index) => ({
     id: `step-${index + 1}`,
     title,

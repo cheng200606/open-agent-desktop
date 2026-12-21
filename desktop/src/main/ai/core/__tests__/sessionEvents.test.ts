@@ -20,7 +20,10 @@ vi.mock('@data/services/ProviderService', () => ({ providerService: { list: () =
 vi.mock('@data/services/ModelService', () => ({ modelService: { list: () => [] } }))
 vi.mock('@main/ai/skills/SkillService', () => ({ skillService: { list: async () => [] } }))
 vi.mock('@main/ai/plugins/pluginRuntime', () => ({
-  getOpenAgentPluginRuntime: () => ({ getInfo: async () => ({ developerMode: false, plugins: [] }), stopAll: async () => undefined })
+  getOpenAgentPluginRuntime: () => ({
+    getInfo: async () => ({ developerMode: false, plugins: [] }),
+    stopAll: async () => undefined
+  })
 }))
 vi.mock('@data/services/AgentSessionService', () => ({
   onSessionCreated: (listener: (event: { sessionId: string; agentId: string | null; workspaceId: string }) => void) => {

@@ -5,8 +5,8 @@ import path from 'node:path'
 import { safeStorage } from 'electron'
 
 import { application } from '@application'
-import { createTaskCoreEventObserver } from '@main/ai/core'
 import { loggerService } from '@logger'
+import { createTaskCoreEventObserver } from '@main/ai/core'
 import { isTaskWorkbenchEnabled } from '@shared/ai/taskWorkbench'
 import type {
   TaskWorkbenchConfigInput,

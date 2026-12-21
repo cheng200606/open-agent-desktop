@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { AgentRuntime, createStaticPlanner } from '../agentRuntime'
 import { TaskAcpBridge, type TaskAcpTransport } from '../acp/taskAcpBridge'
+import { AgentRuntime, createStaticPlanner } from '../agentRuntime'
 import { createHermesExecutor } from '../hermesRuntimeAdapter'
 
 function fakeBridge() {

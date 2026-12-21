@@ -27,13 +27,7 @@ export interface OpenAgentRiskInput {
   readonly args?: Readonly<Record<string, unknown>>
 }
 
-export const HIGH_RISK_CATEGORIES = [
-  'file-delete',
-  'external-publish',
-  'payment',
-  'git-push',
-  'batch-edit'
-] as const
+export const HIGH_RISK_CATEGORIES = ['file-delete', 'external-publish', 'payment', 'git-push', 'batch-edit'] as const
 
 export const FORBIDDEN_CATEGORIES = [
   'os-format',

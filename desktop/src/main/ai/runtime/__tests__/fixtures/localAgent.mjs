@@ -1974,7 +1974,7 @@ createInterface({ input: process.stdin }).on('line', (line) => {
       })
       update({
         sessionUpdate: 'plan_update',
-        plan: { type: 'markdown', planId: 'plan-b', content: '- Markdown plan', path: `${cwd}/plan.md` }
+        plan: { type: 'markdown', planId: 'plan-b', content: '- Markdown plan', path: join(cwd, 'plan.md') }
       })
       update({
         sessionUpdate: 'plan_update',

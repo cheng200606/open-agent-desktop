@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { getCoreEventBus, resetCoreBridgeForTest } from '@main/ai/core'
+
 import { toolApprovalRegistry } from '../ToolApprovalRegistry'
 
 afterEach(() => {

@@ -1,6 +1,9 @@
 import type { OpenAgentToolDescriptor, OpenAgentToolResult } from './contracts'
 
-export type OpenAgentToolHandler = (input: unknown, context: { readonly signal: AbortSignal }) => unknown | Promise<unknown>
+export type OpenAgentToolHandler = (
+  input: unknown,
+  context: { readonly signal: AbortSignal }
+) => unknown | Promise<unknown>
 
 interface RegisteredTool {
   readonly descriptor: OpenAgentToolDescriptor
@@ -30,7 +33,11 @@ export class OpenAgentToolDispatcher {
     return [...this.tools.values()].map((entry) => entry.descriptor)
   }
 
-  async dispatch(name: string, input: unknown, options: { readonly signal?: AbortSignal } = {}): Promise<OpenAgentToolResult> {
+  async dispatch(
+    name: string,
+    input: unknown,
+    options: { readonly signal?: AbortSignal } = {}
+  ): Promise<OpenAgentToolResult> {
     const registered = this.tools.get(name)
     if (!registered) return { ok: false, error: `Tool not registered: ${name}` }
 

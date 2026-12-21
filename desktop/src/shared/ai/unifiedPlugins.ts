@@ -7,13 +7,7 @@
  */
 export type UnifiedPluginFamily = 'cherry' | 'openagent'
 
-export type UnifiedPluginState =
-  | 'enabled'
-  | 'disabled'
-  | 'loading'
-  | 'faulted'
-  | 'stopped'
-  | 'uninstalled'
+export type UnifiedPluginState = 'enabled' | 'disabled' | 'loading' | 'faulted' | 'stopped' | 'uninstalled'
 
 export interface UnifiedPluginDescriptor {
   readonly id: string
