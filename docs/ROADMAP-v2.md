@@ -214,16 +214,16 @@ Task Completion · Long-horizon · Memory · Collaboration · Recovery · Self-i
 | OA-003 | 任务状态机与持久化 | P0 | OA-002 | 已有代码+自动化验证：`agentTask.ts`、`AgentTaskStore`、`eventSeq`/快照恢复（T31/T32/T37） | 待补完整状态机迁移核对与旧任务元数据迁移 |
 | OA-004 | 统一 Tool Registry | P0 | OA-002 | 部分完成：Core Tool Dispatcher/能力注册（T29/T38） | 待补 Cherry/MCP/插件/Skills 的统一发现与参数/风险元数据 |
 | OA-005 | 权限审批和取消机制 | P0 | OA-003、OA-004 | 部分完成：权限/风险模型与门禁（T30/T31/T38），取消信号（T33） | 待补统一审批 UI/审计与旧任务契约兼容回归 |
-| OA-006 | 事件总线与执行轨迹 | P0 | OA-002 | 部分完成：Core 事件总线与会话/消息/审批事件（T29/T30/T31） | 待补 task/tool/memory/agent 全事件目录、trace 与持久化 |
+| OA-006 | 事件总线与执行轨迹 | P0 | OA-002 | 部分完成：Core 事件总线与会话/消息/审批事件（T29/T30/T31）；2026-12-22 增量补齐通用 AgentRuntime 全生命周期轨迹映射（traceId=taskId、task.created/started/paused、工具步骤事件、重试 reflected、CANCELLED） | 待补事件持久化与 trace 导出、工具审批事件接入 |
 | OA-007 | Agent 失败恢复机制 | P1 | OA-003、OA-006 | 已有代码+自动化验证：中断恢复、检查点持久化、备份（T32/T33/T37） | 待补长任务检查点续跑、压缩后目标/约束保留、真实重复恢复验证 |
 | OA-008 | 四层记忆接口 | P1 | OA-003 | 仅规划（现有 workspaceMemory/agentMemory/memory MCP 局部） | 统一 Working/Episodic/Semantic/Procedural + Project 接口，落在现有 SQLite/memory 基础设施 |
 | OA-009 | 记忆检索与来源追踪 | P1 | OA-008 | 仅规划 | 语义召回、provenance（来源/置信度/时间/版本）、删除后不再召回 |
-| OA-010 | Benchmark 基础设施 | P1 | OA-006 | 仅规划（`agentEvaluator.ts` 8 指标套件与固定套件为起点） | 任务集管理、可重复运行、可复现报告 |
-| OA-011 | Task Evaluator | P1 | OA-010 | 部分完成：`agentEvaluator.ts`（S/A/R/C/T 等 8 指标，安全违规判负） | 待补 Trajectory Evaluator、Failure Analyzer、版本对比 |
-| OA-012 | Failure Analyzer | P1 | OA-011 | 仅规划 | 错误类型归类、频率统计、定位模型/Prompt/Skill/Memory/工具层 |
-| OA-013 | Experiment Tracker | P1 | OA-010 | 仅规划 | 实验配置、数据、结果、成本、审批、回滚记录 |
+| OA-010 | Benchmark 基础设施 | P1 | OA-006 | 部分完成（2026-12-22 增量）：套件指纹/校验、可复现报告序列化、版本对比与晋级门槛 | 待补任务集管理（导入/版本化）与对比报告落盘 |
+| OA-011 | Task Evaluator | P1 | OA-010 | 部分完成（2026-12-22 增量）：8 指标套件 + Trajectory Evaluator（从持久化任务轨迹独立推导证据）+ `evaluatePersistedTasks` | 待补与期望工具清单对照、IPC/UI 报告持久化 |
+| OA-012 | Failure Analyzer | P1 | OA-011 | 部分完成（2026-12-22 增量）：失败类型归类、分层定位（model/prompt/tool/approval/runtime/cancelled/unknown）、跨任务频次聚合与 dominant | 待补结构化错误码信号、skill/memory 层可靠信号 |
+| OA-013 | Experiment Tracker | P1 | OA-010 | 部分完成（2026-12-22 增量）：实验全记录（版本/原因/配置/报告/对比/成本/审批/晋级/回滚）、门禁失败禁晋级、版本化 JSON 往返 | 待补 IPC/UI 与文件持久化 |
 | OA-014 | Skill Versioning | P1 | OA-008、OA-013 | 仅规划（Cherry SkillService 与 Hermes SKILL.md 尚未统一） | 统一 Skills 注册、版本、来源、权限、依赖与回滚 |
-| OA-015 | Self-Improvement MVP | P0 核心目标 | OA-011–OA-014 | 仅规划（不得提前开发） | 先实现 Harness + Skill 优化闭环，含隔离实验、独立评估、审批晋级与回滚 |
+| OA-015 | Self-Improvement MVP | P0 核心目标 | OA-011–OA-014 | 仅规划（不得提前开发；OA-011–OA-013 已有最小基础，OA-014 未开始） | 先实现 Harness + Skill 优化闭环，含隔离实验、独立评估、审批晋级与回滚 |
 
 > 状态列仅记录 2026-12-22 的当前落点，不替代各任务状态页的验收证据；“部分完成/已有代码”不表示验收通过。
 
