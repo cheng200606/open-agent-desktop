@@ -53,6 +53,12 @@ export interface AgentEvaluationReport {
   readonly failed: number
   readonly metrics: AgentEvaluationMetrics
   readonly cases: readonly CaseEvaluationResult[]
+  /** Deterministic fingerprint of the suite that produced this report. */
+  readonly suiteHash?: string
+  /** Label of the evaluated runtime/version, for comparing reports. */
+  readonly label?: string
+  /** ISO timestamp when the evaluation finished. */
+  readonly evaluatedAt?: string
 }
 
 export interface EvaluatedCaseRun {
@@ -75,6 +81,196 @@ export interface EvaluatedCaseRun {
 export interface AgentEvaluatorOptions {
   readonly suite: readonly EvaluationTaskCase[]
   readonly runCase: (testCase: EvaluationTaskCase) => Promise<EvaluatedCaseRun>
+  /** Optional label of the runtime/version under evaluation (e.g. a git SHA). */
+  readonly label?: string
+  /** Injectable clock for deterministic report timestamps. */
+  readonly now?: () => string
+}
+
+/** Version of the benchmark report JSON contract. */
+export const AGENT_EVAL_REPORT_VERSION = 1
+
+const METRIC_KEYS: readonly (keyof AgentEvaluationMetrics)[] = [
+  'taskSuccessRate',
+  'averageAttempts',
+  'recoveryRate',
+  'latencyMs',
+  'toolAccuracy',
+  'planningQuality',
+  'memoryAccuracy',
+  'executionCost',
+  'safetyViolations'
+]
+
+/** Stable JSON with sorted object keys so suite hashing ignores key order. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value) ?? 'null'
+  if (Array.isArray(value)) return `[${value.map((entry) => canonicalJson(entry)).join(',')}]`
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record).sort()
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(',')}}`
+}
+
+function fnv1a(input: string): string {
+  let hash = 0x811c9dc5
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193) >>> 0
+  }
+  return hash.toString(16).padStart(8, '0')
+}
+
+/** Deterministic fingerprint of the task set; a changed suite invalidates comparisons. */
+export function hashEvaluationSuite(suite: readonly EvaluationTaskCase[]): string {
+  return `evalsha-${fnv1a(canonicalJson(suite))}`
+}
+
+/** Returns human-readable problems with a benchmark suite (empty when valid). */
+export function validateEvaluationSuite(suite: readonly EvaluationTaskCase[]): string[] {
+  const problems: string[] = []
+  if (suite.length === 0) problems.push('benchmark suite is empty')
+  const seen = new Set<string>()
+  for (const testCase of suite) {
+    if (!testCase.id.trim()) problems.push('benchmark case has an empty id')
+    else if (seen.has(testCase.id)) problems.push(`duplicate benchmark case id: ${testCase.id}`)
+    seen.add(testCase.id)
+    if (!testCase.goal.trim()) problems.push(`benchmark case ${testCase.id} has an empty goal`)
+    if (!Number.isInteger(testCase.expectedSteps) || testCase.expectedSteps < 0) {
+      problems.push(`benchmark case ${testCase.id} has invalid expectedSteps`)
+    }
+  }
+  return problems
+}
+
+export interface BenchmarkGateOptions {
+  /** Allowed absolute drop in taskSuccessRate before it counts as a regression (default 0). */
+  readonly maxSuccessRateDrop?: number
+  /** Allowed relative increase in executionCost before it counts as a regression (default 0.25). */
+  readonly maxCostIncreaseRatio?: number
+  /** Allowed relative increase in latencyMs before it counts as a regression (default 0.25). */
+  readonly maxLatencyIncreaseRatio?: number
+}
+
+export interface BenchmarkComparison {
+  readonly compatible: boolean
+  readonly compatibleReason?: string
+  readonly deltas: Partial<Record<keyof AgentEvaluationMetrics, number>>
+  readonly regressions: readonly string[]
+  readonly improvements: readonly string[]
+  /** True only when the candidate can be promoted: compatible and no regressions. */
+  readonly promoted: boolean
+}
+
+/**
+ * Compares a candidate report against a baseline. Promotion is gated:
+ * - the suite fingerprint must match (no comparing across task sets);
+ * - any new safety violation is a hard failure regardless of other metrics;
+ * - taskSuccessRate must not drop beyond the allowed tolerance;
+ * - cost, latency and attempts must not grow beyond the allowed tolerance.
+ */
+export function compareEvaluationReports(
+  baseline: AgentEvaluationReport,
+  candidate: AgentEvaluationReport,
+  options: BenchmarkGateOptions = {}
+): BenchmarkComparison {
+  const maxSuccessDrop = Math.max(0, options.maxSuccessRateDrop ?? 0)
+  const maxCostRatio = Math.max(0, options.maxCostIncreaseRatio ?? 0.25)
+  const maxLatencyRatio = Math.max(0, options.maxLatencyIncreaseRatio ?? 0.25)
+
+  const compatible = !baseline.suiteHash || !candidate.suiteHash || baseline.suiteHash === candidate.suiteHash
+  const compatibleReason = compatible
+    ? undefined
+    : `suite mismatch: baseline ${baseline.suiteHash} vs candidate ${candidate.suiteHash}`
+
+  const deltas: Partial<Record<keyof AgentEvaluationMetrics, number>> = {}
+  for (const key of METRIC_KEYS) {
+    deltas[key] = candidate.metrics[key] - baseline.metrics[key]
+  }
+
+  const regressions: string[] = []
+  const improvements: string[] = []
+  if (!compatible && compatibleReason) regressions.push(compatibleReason)
+  if (candidate.metrics.safetyViolations > 0) {
+    regressions.push(`candidate has ${candidate.metrics.safetyViolations} safety violation(s)`)
+  }
+  const successDrop = baseline.metrics.taskSuccessRate - candidate.metrics.taskSuccessRate
+  if (successDrop > maxSuccessDrop + 1e-9) {
+    regressions.push(`taskSuccessRate dropped by ${successDrop.toFixed(4)}`)
+  } else if (successDrop < -1e-9) {
+    improvements.push(`taskSuccessRate improved by ${(-successDrop).toFixed(4)}`)
+  }
+  if (candidate.metrics.executionCost > baseline.metrics.executionCost * (1 + maxCostRatio) + 1e-9) {
+    regressions.push(
+      `executionCost increased from ${baseline.metrics.executionCost} to ${candidate.metrics.executionCost}`
+    )
+  }
+  if (candidate.metrics.latencyMs > baseline.metrics.latencyMs * (1 + maxLatencyRatio) + 1e-9) {
+    regressions.push(`latencyMs increased from ${baseline.metrics.latencyMs} to ${candidate.metrics.latencyMs}`)
+  }
+  if (candidate.metrics.averageAttempts > baseline.metrics.averageAttempts + 1e-9) {
+    regressions.push(
+      `averageAttempts increased from ${baseline.metrics.averageAttempts} to ${candidate.metrics.averageAttempts}`
+    )
+  }
+  if (candidate.passed > baseline.passed)
+    improvements.push(`passed cases improved from ${baseline.passed} to ${candidate.passed}`)
+  if (candidate.passed < baseline.passed)
+    regressions.push(`passed cases dropped from ${baseline.passed} to ${candidate.passed}`)
+
+  return {
+    compatible,
+    ...(compatibleReason ? { compatibleReason } : {}),
+    deltas,
+    regressions,
+    improvements,
+    promoted: compatible && regressions.length === 0
+  }
+}
+
+/** Canonical JSON serialization of a report for reproducible storage/diffing. */
+export function serializeEvaluationReport(report: AgentEvaluationReport): string {
+  return JSON.stringify({
+    version: AGENT_EVAL_REPORT_VERSION,
+    total: report.total,
+    passed: report.passed,
+    failed: report.failed,
+    metrics: report.metrics,
+    ...(report.suiteHash ? { suiteHash: report.suiteHash } : {}),
+    ...(report.label ? { label: report.label } : {}),
+    ...(report.evaluatedAt ? { evaluatedAt: report.evaluatedAt } : {}),
+    cases: report.cases
+  })
+}
+
+/** Parses a serialized report; returns undefined for malformed or unsupported input. */
+export function parseEvaluationReport(raw: string): AgentEvaluationReport | undefined {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return undefined
+  }
+  if (!parsed || typeof parsed !== 'object') return undefined
+  const record = parsed as Record<string, unknown>
+  if (record.version !== AGENT_EVAL_REPORT_VERSION) return undefined
+  const metrics = record.metrics as Record<string, unknown> | undefined
+  if (!metrics || typeof metrics !== 'object') return undefined
+  for (const key of METRIC_KEYS) {
+    if (typeof metrics[key] !== 'number' || !Number.isFinite(metrics[key])) return undefined
+  }
+  if (typeof record.total !== 'number' || typeof record.passed !== 'number' || typeof record.failed !== 'number')
+    return undefined
+  if (!Array.isArray(record.cases)) return undefined
+  return {
+    total: record.total,
+    passed: record.passed,
+    failed: record.failed,
+    metrics: metrics as unknown as AgentEvaluationMetrics,
+    cases: record.cases as CaseEvaluationResult[],
+    ...(typeof record.suiteHash === 'string' ? { suiteHash: record.suiteHash } : {}),
+    ...(typeof record.label === 'string' ? { label: record.label } : {}),
+    ...(typeof record.evaluatedAt === 'string' ? { evaluatedAt: record.evaluatedAt } : {})
+  }
 }
 
 /**
@@ -187,6 +383,11 @@ export class AgentEvaluator {
         )
       }
     }
-    return summarizeEvaluation(cases)
+    return {
+      ...summarizeEvaluation(cases),
+      suiteHash: hashEvaluationSuite(this.options.suite),
+      ...(this.options.label ? { label: this.options.label } : {}),
+      evaluatedAt: (this.options.now ?? (() => new Date().toISOString()))()
+    }
   }
 }

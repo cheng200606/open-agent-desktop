@@ -11,11 +11,21 @@ import {
 
 import { AgentRuntime, createStaticPlanner } from './agentRuntime'
 
+export interface DefaultAgentEvaluationOptions {
+  /** Label carried in the report for version comparison (defaults to the runtime suite id). */
+  readonly label?: string
+  /** Injectable clock for deterministic report timestamps. */
+  readonly now?: () => string
+}
+
 export async function runDefaultAgentEvaluation(
-  suite: readonly EvaluationTaskCase[] = DEFAULT_AGENT_EVAL_SUITE
+  suite: readonly EvaluationTaskCase[] = DEFAULT_AGENT_EVAL_SUITE,
+  options: DefaultAgentEvaluationOptions = {}
 ): Promise<AgentEvaluationReport> {
   const evaluator = new AgentEvaluator({
     suite,
+    label: options.label ?? 'agent-runtime',
+    ...(options.now ? { now: options.now } : {}),
     runCase: async (testCase) => {
       const startedAt = Date.now()
       let calls = 0

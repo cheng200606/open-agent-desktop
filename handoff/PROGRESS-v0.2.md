@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-010 增量 · 2026-12-22
+
+[OA-010](status/OA-010.md)：Benchmark 基础设施补齐可复现报告与晋级门槛——`hashEvaluationSuite`/`validateEvaluationSuite`/`compareEvaluationReports`/`serializeEvaluationReport`/`parseEvaluationReport` 及报告元数据（`suiteHash`/`label`/`evaluatedAt`）；`agentEvaluator.test.ts` 13 passed；`agentEvaluatorRuntime` + `agentTask` IPC 13 passed；改动文件 oxlint 0/0、oxfmt 已格式化、tsrs 无类型错误。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
+
 ## OA-006 增量 · 2026-12-22
 
 [OA-006](status/OA-006.md)：通用 AgentRuntime 到 Core 事件总线的执行轨迹映射补齐——所有事件带 `traceId = taskId`，覆盖 `task.created`、`task.started`、`task.planned`、工具步骤 `tool.called/completed/failed`、重试 `agent.reflected`、`task.paused`、`task.completed`、`task.failed`（含 `FAILED`/`CANCELLED`）。实跑：`agentBridge.test.ts` 6 passed；聚焦回归 13 files / 86 passed；shared 3 files / 14 passed；改动文件 oxlint 0/0、oxfmt 已格式化、tsrs 对改动文件无类型错误。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
