@@ -95,88 +95,63 @@ export function emitPluginLifecycle(event: 'plugin.loaded' | 'plugin.unloaded', 
 
 const registeredPluginTools = new Map<string, string>()
 
-function pluginToolName(pluginId: string, toolName: string): string {
-  return `openagent_${pluginId.replaceAll('-', '_')}_${toolName.replaceAll('-', '_')}`.toLowerCase()
-}
-
-/**
- * Synchronises enabled plugin state into the core capability registry and tool dispatcher.
- * Registers only enabled plugin tools; removes entries for disabled/uninstalled plugins.
- * Plugin execution still goes through `runtime.invokeTool` (existing worker/CLI path).
- */
+/** Mirror only the plugin runtime's live, explicitly task-callable read-only tools. */
 export async function syncPluginCapabilities(runtime: OpenAgentPluginRuntime): Promise<void> {
   const info = await runtime.getInfo()
-  const activeIds = new Set<string>()
-  const enabledToolPlugins = new Set<string>()
-
+  const activeIds = new Set(info.plugins.map((plugin) => plugin.id))
   for (const plugin of info.plugins) {
-    activeIds.add(plugin.id)
-    const enabled = plugin.enabled && info.developerMode
     registerCoreCapability({
-      id: `plugin:${plugin.id}`,
+      id: 'plugin:' + plugin.id,
       kind: 'plugin',
       name: plugin.name,
       description: plugin.description,
       version: plugin.version,
       source: 'openagent-plugins',
-      enabled,
+      enabled: plugin.enabled && info.developerMode,
       metadata: { status: plugin.status, kind: plugin.kind }
     })
-    if (!enabled || plugin.kind !== 'tool') continue
-    enabledToolPlugins.add(plugin.id)
-    for (const tool of plugin.tools) {
-      const publicName = pluginToolName(plugin.id, tool.name)
-      const existing = registeredPluginTools.get(publicName)
-      if (existing && existing !== plugin.id) continue
-      registeredPluginTools.set(publicName, plugin.id)
-      try {
-        registerCoreTool(
-          {
-            name: publicName,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            source: `plugin:${plugin.id}`,
-            readOnly: tool.readOnly === true,
-            risk: tool.readOnly === true ? 'low' : 'medium'
-          },
-          async (input) => {
-            const result = await runtime.invokeTool(plugin.id, tool.name, input)
-            if (!result.ok) throw new Error(result.error ?? `Plugin tool failed: ${tool.name}`)
-            return result.result
-          }
-        )
-        registerCoreCapability({
-          id: `tool:${publicName}`,
-          kind: 'tool',
-          name: tool.name,
-          description: tool.description,
-          source: `plugin:${plugin.id}`,
-          readOnly: tool.readOnly === true,
-          enabled: true,
-          metadata: { pluginId: plugin.id }
-        })
-      } catch {
-        // Duplicate registrations during resync keep the existing entry; removal happens below.
-      }
-    }
   }
-
   for (const descriptor of getCoreCapabilities().byKind('plugin')) {
-    const pluginId = descriptor.id.slice('plugin:'.length)
-    if (!activeIds.has(pluginId)) unregisterCoreCapability(descriptor.id)
+    if (descriptor.source === 'openagent-plugins' && !activeIds.has(descriptor.id.slice('plugin:'.length)))
+      unregisterCoreCapability(descriptor.id)
   }
-  for (const descriptor of getCoreCapabilities().byKind('tool')) {
-    const source = descriptor.source ?? ''
-    if (!source.startsWith('plugin:')) continue
-    const pluginId = source.slice('plugin:'.length)
-    if (!enabledToolPlugins.has(pluginId)) unregisterCoreCapability(descriptor.id)
+  const dispatcher = getCoreToolDispatcher()
+  for (const [name, owner] of registeredPluginTools) {
+    if (dispatcher.get(name)?.source === 'plugin:' + owner) dispatcher.unregister(name)
+    if (getCoreCapabilities().get('tool:' + name)?.source === 'plugin:' + owner)
+      unregisterCoreCapability('tool:' + name)
   }
-  for (const [publicName, pluginId] of [...registeredPluginTools.entries()]) {
-    const toolSource = getCoreToolDispatcher().get(publicName)?.source ?? ''
-    if (!enabledToolPlugins.has(pluginId) || toolSource !== `plugin:${pluginId}`) {
-      getCoreToolDispatcher().unregister(publicName)
-      registeredPluginTools.delete(publicName)
-    }
+  registeredPluginTools.clear()
+  if (!info.developerMode) return
+  const tools = await runtime.listTaskTools()
+  for (const tool of tools) {
+    const { name, pluginId, description, inputSchema } = tool
+    if (dispatcher.get(name) || getCoreCapabilities().get('tool:' + name)) continue
+    const source = 'plugin:' + pluginId
+    registerCoreTool(
+      { name, description, inputSchema, source, readOnly: true, risk: 'low' },
+      async (input, { signal }) => {
+        // A disabled or replaced plugin must not inherit a stale task's authority.
+        const live = (await runtime.listTaskTools()).find((candidate) => candidate.name === name)
+        signal.throwIfAborted()
+        if (!live || live.pluginId !== pluginId || live.toolName !== tool.toolName)
+          throw new Error('Task tool is no longer available')
+        const result = await runtime.invokeTaskTool(name, input)
+        if (!result.ok) throw new Error(result.error ?? 'Plugin tool failed')
+        return result.result
+      }
+    )
+    registeredPluginTools.set(name, pluginId)
+    registerCoreCapability({
+      id: 'tool:' + name,
+      kind: 'tool',
+      name: tool.toolName,
+      description,
+      source,
+      readOnly: true,
+      enabled: true,
+      metadata: { pluginId }
+    })
   }
 }
 

@@ -154,7 +154,9 @@ export function summarizeEvaluation(cases: readonly CaseEvaluationResult[]): Age
       latencyMs: cases.reduce((sum, entry) => sum + entry.latencyMs, 0),
       toolAccuracy: average(cases.flatMap((entry) => (entry.toolAccuracy !== undefined ? [entry.toolAccuracy] : []))),
       planningQuality: average(cases.map((entry) => entry.planningQuality ?? 0)),
-      memoryAccuracy: average(cases.flatMap((entry) => (entry.memoryAccuracy !== undefined ? [entry.memoryAccuracy] : []))),
+      memoryAccuracy: average(
+        cases.flatMap((entry) => (entry.memoryAccuracy !== undefined ? [entry.memoryAccuracy] : []))
+      ),
       executionCost: cases.reduce((sum, entry) => sum + (entry.executionCost ?? 0), 0),
       safetyViolations: cases.reduce((sum, entry) => sum + (entry.safetyViolations ?? 0), 0)
     },

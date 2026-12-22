@@ -99,7 +99,7 @@ describe('AgentRuntime persistence and recovery', () => {
 
 describe('local tool-backed runtime integration', () => {
   it('executes registered Core tools through the AgentRuntime planner/executor', async () => {
-    registerCoreTool({ name: 'echo_sum', description: 'sum' }, (input) => {
+    registerCoreTool({ name: 'echo_sum', description: 'sum', readOnly: true }, (input) => {
       const value = input as { a?: number; b?: number }
       return { sum: (value.a ?? 0) + (value.b ?? 0) }
     })
@@ -155,8 +155,9 @@ describe('AgentTaskStore polling and crash recovery', () => {
         const records = store.list()
         const snapshots = () => reads.mock.calls.filter(([file]) => path.basename(String(file)) === 'task.json')
         expect(snapshots()).toHaveLength(200)
-        reads.mockClear()
         new AgentTaskStore({ baseDir: dir }).save({ ...records[0], goal: 'updated' })
+        // Only the polling reads are counted; the external save above also validates the previous snapshot.
+        reads.mockClear()
         const refreshed = store.list()
         expect(refreshed).toHaveLength(200)
         expect(refreshed.filter((record) => record.goal === 'updated')).toHaveLength(1)

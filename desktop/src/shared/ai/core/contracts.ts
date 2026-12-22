@@ -103,6 +103,10 @@ export interface OpenAgentToolDescriptor {
   readonly inputSchema?: Readonly<Record<string, unknown>>
   readonly risk?: OpenAgentToolRisk
   readonly permission?: string
+  /** Explicit risk category consumed by `assessToolRisk` (e.g. `file-delete`, `git-push`). */
+  readonly riskCategory?: string
+  /** When true, the permission gate requires approval even for declared read-only tools. */
+  readonly requiresApproval?: boolean
   readonly timeoutMs?: number
   readonly source?: string
   readonly readOnly?: boolean
@@ -113,4 +117,6 @@ export interface OpenAgentToolResult {
   readonly result?: unknown
   readonly error?: string
   readonly durationMs?: number
+  /** True when the call was stopped by the permission gate before reaching the handler. */
+  readonly denied?: boolean
 }

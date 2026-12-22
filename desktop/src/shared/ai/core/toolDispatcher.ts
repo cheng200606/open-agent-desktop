@@ -5,6 +5,21 @@ export type OpenAgentToolHandler = (
   context: { readonly signal: AbortSignal }
 ) => unknown | Promise<unknown>
 
+export interface OpenAgentToolAuthorizationDecision {
+  readonly allow: boolean
+  readonly error?: string
+  readonly reason?: string
+}
+
+/**
+ * Optional policy hook invoked before a tool handler runs. Returning
+ * `{ allow: false }` prevents the handler from being called at all.
+ */
+export type OpenAgentToolAuthorizer = (
+  descriptor: OpenAgentToolDescriptor,
+  input: unknown
+) => OpenAgentToolAuthorizationDecision | Promise<OpenAgentToolAuthorizationDecision>
+
 interface RegisteredTool {
   readonly descriptor: OpenAgentToolDescriptor
   readonly handler: OpenAgentToolHandler
@@ -36,23 +51,41 @@ export class OpenAgentToolDispatcher {
   async dispatch(
     name: string,
     input: unknown,
-    options: { readonly signal?: AbortSignal } = {}
+    options: { readonly signal?: AbortSignal; readonly authorize?: OpenAgentToolAuthorizer } = {}
   ): Promise<OpenAgentToolResult> {
     const registered = this.tools.get(name)
     if (!registered) return { ok: false, error: `Tool not registered: ${name}` }
 
+    if (options.signal?.aborted) return { ok: false, denied: true, error: 'Tool call cancelled' }
     const startedAt = Date.now()
+    if (options.authorize) {
+      let decision: OpenAgentToolAuthorizationDecision
+      try {
+        decision = await options.authorize(registered.descriptor, input)
+      } catch (error: unknown) {
+        decision = { allow: false, error: error instanceof Error ? error.message : String(error) }
+      }
+      if (!decision.allow) {
+        return {
+          ok: false,
+          error: decision.error ?? `Tool call denied: ${name}`,
+          denied: true,
+          durationMs: Date.now() - startedAt
+        }
+      }
+    }
+
+    if (options.signal?.aborted || this.tools.get(name) !== registered) {
+      return { ok: false, denied: true, error: 'Tool call cancelled or registration changed' }
+    }
     const timeoutMs = registered.descriptor.timeoutMs
     const controller = new AbortController()
-    const signals: AbortSignal[] = []
-    if (options.signal) signals.push(options.signal)
-    if (options.signal?.aborted) controller.abort(options.signal.reason)
-    if (options.signal) {
-      const onAbort = () => controller.abort(options.signal?.reason)
-      options.signal.addEventListener('abort', onAbort, { once: true })
-      signals.push(options.signal)
+    const external = options.signal
+    const onAbort = (): void => controller.abort(external?.reason)
+    if (external) {
+      if (external.aborted) controller.abort(external.reason)
+      else external.addEventListener('abort', onAbort, { once: true })
     }
-    void signals
 
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeoutResult = new Promise<OpenAgentToolResult>((resolve) => {
@@ -72,10 +105,10 @@ export class OpenAgentToolDispatcher {
           durationMs: Date.now() - startedAt
         })
       )
-      const result = await Promise.race([invocation, timeoutResult])
-      return result
+      return await Promise.race([invocation, timeoutResult])
     } finally {
       if (timer) clearTimeout(timer)
+      if (external) external.removeEventListener('abort', onAbort)
       controller.abort()
     }
   }

@@ -60,6 +60,12 @@ export interface AgentRuntimeOptions {
     create(task: AgentTaskRecord): unknown
     save(task: AgentTaskRecord): unknown
     appendEvent(taskId: string, event: AgentTaskEvent): void
+    /**
+     * Preferred commit path: persists the snapshot together with the events
+     * that produced it so the store can keep the event log and snapshot
+     * consistent across crashes. Falls back to save + appendEvent when absent.
+     */
+    commit?(task: AgentTaskRecord, events: readonly AgentTaskEvent[]): AgentTaskRecord
   }
 }
 
@@ -82,6 +88,8 @@ export class AgentRuntime {
   private readonly maxAttempts: number
   private currentTaskId: string | undefined
   private currentTask: AgentTaskRecord | undefined
+  /** Events not yet handed to a commit-capable store. */
+  private pending: AgentTaskEvent[] = []
 
   constructor(private readonly options: AgentRuntimeOptions) {
     this.now = options.now ?? (() => new Date().toISOString())
@@ -96,6 +104,10 @@ export class AgentRuntime {
     } catch {
       // Observers must never break runtime execution.
     }
+    if (this.options.store?.commit) {
+      this.pending.push(event)
+      return
+    }
     try {
       this.options.store?.appendEvent(this.currentTaskId ?? '', event)
     } catch {
@@ -103,16 +115,39 @@ export class AgentRuntime {
     }
   }
 
-  private notify(task: AgentTaskRecord, required = false): void {
+  /** Flushes trailing events after the last durable snapshot was written. */
+  private flushPending(): void {
+    const store = this.options.store
+    if (!store?.commit || this.pending.length === 0 || !this.currentTask) return
+    const pending = this.pending
+    this.pending = []
     try {
-      this.options.store?.save(task)
+      const committed = store.commit(this.currentTask, pending)
+      if (committed) this.currentTask = committed
     } catch {
+      // Observers already saw these events; the previously committed snapshot stays authoritative.
+    }
+  }
+
+  private notify(task: AgentTaskRecord, required = false): void {
+    const store = this.options.store
+    let persisted = task
+    try {
+      if (store?.commit) {
+        const pending = this.pending
+        this.pending = []
+        persisted = store.commit(task, pending) ?? task
+      } else {
+        store?.save(task)
+      }
+    } catch {
+      this.pending = []
       if (required)
         throw new CheckpointError('Could not save task checkpoint. Inspect the previous outcome before retrying.')
     }
-    this.currentTask = task
+    this.currentTask = persisted
     try {
-      this.options.onTaskChange?.(task)
+      this.options.onTaskChange?.(persisted)
     } catch {
       // Observers must never break runtime execution.
     }
@@ -125,8 +160,14 @@ export class AgentRuntime {
     message?: string
   ): AgentTaskRecord {
     const result = transitionAgentTask(task, next, this.now(), message)
-    // A completion event must never precede a durable terminal snapshot.
-    if (result.event && next === 'COMPLETED') this.notify(result.record, true)
+    if (result.event && next === 'COMPLETED') {
+      // A completion event must never precede a durable terminal snapshot.
+      this.notify(result.record, true)
+      this.currentTask = result.record
+      this.emit(events, result.event)
+      this.flushPending()
+      return result.record
+    }
     // Keep the observer's task snapshot in sync with the transition before emitting,
     // so observers reading task.state see the new state, not the previous one.
     this.currentTask = result.record
@@ -141,6 +182,7 @@ export class AgentRuntime {
    */
   async run(goal: string, existing?: AgentTaskRecord): Promise<AgentRunResult> {
     const events: AgentTaskEvent[] = []
+    this.pending = []
     let task =
       existing ??
       createAgentTask({

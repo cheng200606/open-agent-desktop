@@ -23,4 +23,8 @@ export type {
 export { InMemoryCapabilityRegistry } from './capabilityRegistry'
 export type { OpenAgentCapabilityRegistry } from './capabilityRegistry'
 export { OpenAgentToolDispatcher } from './toolDispatcher'
-export type { OpenAgentToolHandler } from './toolDispatcher'
+export type {
+  OpenAgentToolAuthorizationDecision,
+  OpenAgentToolAuthorizer,
+  OpenAgentToolHandler
+} from './toolDispatcher'

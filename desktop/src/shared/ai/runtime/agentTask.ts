@@ -69,6 +69,8 @@ export interface AgentTaskRecord {
   readonly lastError?: string
   /** Concatenated summaries of successful steps; e.g. the Hermes deliverable draft. */
   readonly result?: string
+  /** Number of event log entries already reflected in this snapshot (1-based log index). */
+  readonly eventSeq?: number
   readonly createdAt: string
   readonly updatedAt: string
 }

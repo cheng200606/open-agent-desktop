@@ -85,7 +85,10 @@ describe('OpenAgent Core plugin capability sync', () => {
         kind: 'tool',
         runtime: 'js',
         entry: 'index.mjs',
-        tools: [{ name: 'sum', description: 'sum two numbers', readOnly: true }]
+        tools: [
+          { name: 'sum', description: 'sum two numbers', readOnly: true, taskCallable: true },
+          { name: 'private', description: 'manual invocation only', readOnly: true }
+        ]
       })
     )
     fs.writeFileSync(
@@ -106,6 +109,7 @@ describe('OpenAgent Core plugin capability sync', () => {
           .map((item) => item.id)
       ).toContain('plugin:core-test')
       const toolName = 'openagent_core_test_sum'
+      expect(getCoreToolDispatcher().get('openagent_core_test_private')).toBeUndefined()
       expect(
         getCoreToolDispatcher()
           .list()
@@ -117,6 +121,7 @@ describe('OpenAgent Core plugin capability sync', () => {
       expect(result.result).toEqual({ sum: 7 })
 
       await runtime.setEnabled('core-test', false)
+      expect((await dispatchCoreTool(toolName, { a: 1, b: 2 })).ok).toBe(false)
       await syncPluginCapabilities(runtime)
       expect(
         getCoreToolDispatcher()

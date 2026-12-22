@@ -56,3 +56,5 @@
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。
 
 **2026-12-21 Phase 2 T33**：Agent Task 恢复 IPC/UI（`agent_task.*` + `AgentTaskRecoveryPanel`）与真实 WSL Hermes 闭环已验证（`agentRuntimeHermes.manual.test.ts` 1 passed，WorkBuddy 合成输入）；Windows 符号链接/路径测试失败已修复或隔离（[T33](status/T33.md)）。下一轮优先：真实模型 Planner/检查点续跑、Phase 3 工作台 UI 整合、Phase 4 Memory/Skills。
+
+**2026-12-22 Phase 2/5 增量 T36–T38**：只读并行子智能体管理器（[T36](status/T36-subagents.md)，15 passed）；`AgentTaskStore` 事件序号 `eventSeq` + `commit` + 重放修复 + `task.json.bak` 回退（8 项新测试，`agentRuntimePersistence` 11 项回归通过）；离线备份/校验/还原 `agentDataBackup.ts`（[T37](status/T37-backup.md)，12 passed）；Core 工具派发统一权限闸门与 `setCoreToolApprovalHandler`（[T38](status/T38-tool-permission.md)，21 passed）。合并回归 19 files / 127 passed，改动文件 oxlint 0/0，三组 typecheck 中 node/web 通过。仍未完成：P0 独立部署（WSL 硬编码路径，严格独立检查退出 2）、统一权限/模型配置的 UI 入口与旧任务元数据迁移、P1 界面语言统一、插件桥长时压力与完整视觉/性能走查、备份/还原与子智能体的产品接入。未提交、推送或发布。

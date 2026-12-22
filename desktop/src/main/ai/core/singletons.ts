@@ -14,14 +14,24 @@ import {
   type OpenAgentEventEmitOptions,
   type OpenAgentEventName,
   type OpenAgentEventPayloads,
+  type OpenAgentToolAuthorizer,
   type OpenAgentToolDescriptor,
   type OpenAgentToolHandler,
   type OpenAgentToolResult
 } from '@shared/ai/core'
 
+import {
+  createCorePermissionGate,
+  type CorePermissionApprovalHandler,
+  type CorePermissionGateEvent
+} from './permissionGuard'
+
 const coreEventBus = new OpenAgentEventBus({ maxHistory: 2000 })
 const coreCapabilities = new InMemoryCapabilityRegistry()
 const coreTools = new OpenAgentToolDispatcher()
+
+/** Optional approval callback consulted by the Core tool permission gate. */
+let coreToolApprovalHandler: CorePermissionApprovalHandler | undefined
 
 export function getCoreEventBus(): OpenAgentEventBus {
   return coreEventBus
@@ -64,16 +74,66 @@ export function registerCoreTool(descriptor: OpenAgentToolDescriptor, handler: O
   coreTools.register(descriptor, handler)
 }
 
+/**
+ * Registers (or clears) the approval callback used when a Core tool call
+ * requires user approval. Without a handler such calls are denied.
+ */
+export function setCoreToolApprovalHandler(handler: CorePermissionApprovalHandler | undefined): void {
+  coreToolApprovalHandler = handler
+}
+
+function emitGateEvent(event: CorePermissionGateEvent): void {
+  try {
+    if (event.type === 'requested') {
+      emitCoreEvent(
+        'tool.approval.requested',
+        { toolName: event.toolName, approvalId: event.approvalId },
+        { source: 'permissionGate' }
+      )
+    } else {
+      emitCoreEvent(
+        'tool.approval.resolved',
+        {
+          toolName: event.toolName,
+          approvalId: event.approvalId,
+          approved: event.approved,
+          ...(event.reason ? { reason: event.reason } : {})
+        },
+        { source: 'permissionGate' }
+      )
+    }
+  } catch {
+    // Event observers must never change a permission decision.
+  }
+}
+
+const corePermissionAuthorizer: OpenAgentToolAuthorizer = (descriptor, input) => {
+  const handler = coreToolApprovalHandler
+  const gate = createCorePermissionGate({
+    ...(handler ? { onApproval: (request) => handler(request) } : {}),
+    onEvent: emitGateEvent
+  })
+  return gate.authorize(descriptor, input)
+}
+
 export function dispatchCoreTool(
   name: string,
   input: unknown,
-  options?: { readonly signal?: AbortSignal }
+  options?: { readonly signal?: AbortSignal; readonly authorize?: OpenAgentToolAuthorizer }
 ): Promise<OpenAgentToolResult> {
-  return coreTools.dispatch(name, input, options)
+  return coreTools.dispatch(name, input, {
+    ...(options?.signal ? { signal: options.signal } : {}),
+    authorize: async (descriptor, args) => {
+      const mandatory = await corePermissionAuthorizer(descriptor, args)
+      if (!mandatory.allow || !options?.authorize) return mandatory
+      return options.authorize(descriptor, args)
+    }
+  })
 }
 
 /** Test-only resets for isolated unit runs. */
 export function resetCoreForTest(): void {
+  coreToolApprovalHandler = undefined
   coreEventBus.resetListeners()
   coreEventBus.clear()
   coreCapabilities.clear()

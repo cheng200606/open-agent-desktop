@@ -14,8 +14,8 @@ import type {
   TaskWorkbenchInfo
 } from '@shared/ipc/schemas/taskWorkbench'
 
-import { toTaskHistoryItem, type TaskHistoryItem } from './TaskHistoryList'
 import { AgentTaskRecoveryPanel } from './AgentTaskRecoveryPanel'
+import { toTaskHistoryItem, type TaskHistoryItem } from './TaskHistoryList'
 import { TaskWorkbenchHermesSettings } from './TaskWorkbenchHermesSettings'
 import { TaskWorkbenchPanel } from './TaskWorkbenchPanel'
 import { useTaskWorkbench } from './useTaskWorkbench'

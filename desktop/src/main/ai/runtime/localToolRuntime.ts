@@ -52,7 +52,7 @@ export function createCoreToolExecutor(
     readonly onToolEvent?: (event: { readonly stepId: string; readonly toolName: string; readonly ok: boolean }) => void
   } = {}
 ): AgentStepExecutor {
-  return async ({ step }) => {
+  return async ({ step, signal }) => {
     if (!step.toolName) {
       const items = step.title
         .split(/\r?\n/)
@@ -64,7 +64,7 @@ export function createCoreToolExecutor(
       }
     }
     const input = options.stepInputs?.[step.id] ?? options.stepInputs?.[step.toolName] ?? {}
-    const result = await dispatchCoreTool(step.toolName, input)
+    const result = await dispatchCoreTool(step.toolName, input, { signal })
     try {
       options.onToolEvent?.({ stepId: step.id, toolName: step.toolName, ok: result.ok })
     } catch {

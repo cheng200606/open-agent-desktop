@@ -4,12 +4,18 @@ import path from 'node:path'
 
 import { describe, expect, it } from 'vitest'
 
+import { buildTaskPrompt } from '@main/ai/taskWorkbench/taskWorkbenchService'
+import { cleanupOrphanedSandboxes } from '@main/ai/taskWorkbench/wslHermesSandbox'
+import { WslHermesTaskTransport } from '@main/ai/taskWorkbench/wslHermesTransport'
+
 import { TaskAcpBridge } from '../acp/taskAcpBridge'
 import { AgentRuntime } from '../agentRuntime'
-import { createHermesExecutor, createHermesPlanner, HERMES_RUNTIME_OUTPUT_NAME, stageHermesInputs } from '../hermesRuntimeAdapter'
-import { buildTaskPrompt } from '@main/ai/taskWorkbench/taskWorkbenchService'
-import { WslHermesTaskTransport } from '@main/ai/taskWorkbench/wslHermesTransport'
-import { cleanupOrphanedSandboxes } from '@main/ai/taskWorkbench/wslHermesSandbox'
+import {
+  createHermesExecutor,
+  createHermesPlanner,
+  HERMES_RUNTIME_OUTPUT_NAME,
+  stageHermesInputs
+} from '../hermesRuntimeAdapter'
 
 const enabled = process.env.RUN_WSL_HERMES_AGENT_RUNTIME_E2E === '1'
 const GATEWAY = process.env.WSL_E2E_GATEWAY ?? 'http://127.0.0.1:18541/v1'
@@ -29,7 +35,10 @@ describe.skipIf(!enabled)('AgentRuntime <-> WSL Hermes real loop (manual)', () =
     const inputsDir = path.join(cwd, 'inputs')
     fs.mkdirSync(inputsDir, { recursive: true })
     fs.mkdirSync(profileDir, { recursive: true })
-    fs.writeFileSync(path.join(inputsDir, 'a.md'), '- [ ] Check invoice 842\n- [x] Archive 011\n- [ ] Review quote 317\n')
+    fs.writeFileSync(
+      path.join(inputsDir, 'a.md'),
+      '- [ ] Check invoice 842\n- [x] Archive 011\n- [ ] Review quote 317\n'
+    )
     fs.writeFileSync(path.join(inputsDir, 'b.md'), '- [ ] Schedule demo 625\n')
     expect(stageHermesInputs(cwd)).toEqual(['a.md', 'b.md'])
 

@@ -98,3 +98,15 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 ## T34 · 2026-12-21
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
+
+## T36–T38 · 2026-12-22
+
+[只读并行子智能体](status/T36-subagents.md)：新增 `shared/ai/runtime/subagent.ts` 与 `main/ai/runtime/subagentManager.ts`（有界并发、超时隔离、取消、只读风险护栏、确定性聚合摘要，未接入产品流程），15 项测试通过。
+
+[持久化一致性与崩溃恢复](status/T37-backup.md)：`AgentTaskStore` 快照记录 `eventSeq`（1-based 日志序号），`commit(task, events)` 先追加事件再写快照，`get()`/`recoverInterrupted()` 重放 `eventSeq` 之后的 `state.changed`/`step.updated`/`task.error` 并修复快照；每次快照成功后镜像 `task.json.bak`，仅对账路径回退、轮询 `list()` 永不回退；legacy 快照不重放；`AgentRuntime`/`AgentTaskService` 改用 `commit`，完成态仍先持久化终态再写完成事件。新增 `agentTaskStoreCrashRecovery.test.ts` 8 项。
+
+[离线备份/校验/还原](status/T37-backup.md)：新增 `agentDataBackup.ts`（单文件 `openagent-backup` v1，白名单只读、拒链接、校验和、恶意 id 拒绝、默认跳过、覆盖回滚、禁止写入任务目录），12 项测试通过。
+
+[Core 工具权限闸门](status/T38-tool-permission.md)：`OpenAgentToolDispatcher.dispatch` 新增 `authorize` 钩子并修复 abort 监听泄漏；`permissionGuard.ts` 新增 `riskInputFromToolDescriptor` 与 `createCorePermissionGate`；`dispatchCoreTool` 默认走闸门并支持 `setCoreToolApprovalHandler`，审批事件写入 Core 事件总线。新增 `toolPermission.test.ts` 21 项。
+
+实跑（Windows PowerShell 7 + `env-m0.ps1`）：合并回归 19 files / 127 passed（runtime/shared/ipc/core/渲染恢复面板+轮询）；改动 18 个文件 `oxlint` 0 warnings / 0 errors、`oxfmt` 已格式化；`pnpm typecheck:node`、`pnpm typecheck:web` 退出码 0。未跑全仓 lint、全量单测、e2e 与 `electron-vite build`；未提交、推送或发布。

@@ -56,7 +56,9 @@ describe('model-backed planner', () => {
     })
     const result = await runtime.run('Summarize three markdown files')
     expect(result.succeeded).toBe(true)
-    expect(result.task.plan?.steps.map((step) => ({ title: step.title, status: step.status, toolName: step.toolName }))).toEqual([
+    expect(
+      result.task.plan?.steps.map((step) => ({ title: step.title, status: step.status, toolName: step.toolName }))
+    ).toEqual([
       { title: 'read inputs', status: 'completed', toolName: undefined },
       { title: 'write summary', status: 'completed', toolName: 'write_file' }
     ])
@@ -139,7 +141,18 @@ describe('createOpenAiCompatibleChat', () => {
       seenUrl = String(input)
       seenInit = init
       return new Response(
-        JSON.stringify({ choices: [{ message: { content: [{ type: 'text', text: 'hello ' }, { type: 'text', text: 'world' }] } }] }),
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: [
+                  { type: 'text', text: 'hello ' },
+                  { type: 'text', text: 'world' }
+                ]
+              }
+            }
+          ]
+        }),
         { status: 200 }
       )
     }

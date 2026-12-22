@@ -7,8 +7,26 @@ export {
   registerCoreCapability,
   registerCoreTool,
   resetCoreForTest,
+  setCoreToolApprovalHandler,
   unregisterCoreCapability
 } from './singletons'
+export {
+  approvalModeFor,
+  createCorePermissionGate,
+  evaluateToolPermission,
+  isForbiddenCategory,
+  riskInputFromToolDescriptor
+} from './permissionGuard'
+export type {
+  CorePermissionApprovalDecision,
+  CorePermissionApprovalHandler,
+  CorePermissionApprovalRequest,
+  CorePermissionGate,
+  CorePermissionGateDecision,
+  CorePermissionGateEvent,
+  CorePermissionGateOptions,
+  PermissionGateResult
+} from './permissionGuard'
 export {
   createTaskCoreEventObserver,
   emitConversationCreated,

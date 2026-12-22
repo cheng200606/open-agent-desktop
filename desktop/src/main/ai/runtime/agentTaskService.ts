@@ -26,7 +26,8 @@ import { AgentRuntime, type AgentPlanner, type AgentStepExecutor } from './agent
 import { createHermesExecutor, createHermesPlanner, type HermesRuntimeAdapterOptions } from './hermesRuntimeAdapter'
 import { createExplicitStepPlanner, createCoreToolExecutor } from './localToolRuntime'
 import {
-  type ChatCompletionFn, createModelPlanner,
+  type ChatCompletionFn,
+  createModelPlanner,
   createModelReflector,
   createModelStepExecutor,
   createOpenAiCompatibleChat
@@ -105,7 +106,10 @@ export class DesktopAgentTaskService implements AgentTaskService {
 
   constructor(options: { readonly baseDir?: string } = {}) {
     this.baseDir = options.baseDir ?? path.join(application.getPath('app.userdata'), 'AgentRuntime', 'tasks')
-    this.store = new AgentTaskStore({ baseDir: this.baseDir })
+    this.store = new AgentTaskStore({
+      baseDir: this.baseDir,
+      onRecoveryError: (taskId) => logger.warn('Agent task recovery failed', { taskId })
+    })
   }
 
   isRunning(taskId: string): boolean {
@@ -184,10 +188,11 @@ export class DesktopAgentTaskService implements AgentTaskService {
   }
 
   private async modelConfig(input: AgentTaskResumeOptions) {
-    if(input.providerId !== undefined){
-      if(!input.model || input.gatewayUrl !== undefined || input.apiKey !== undefined) throw new Error('Configured models cannot override gateway or credentials')
+    if (input.providerId !== undefined) {
+      if (!input.model || input.gatewayUrl !== undefined || input.apiKey !== undefined)
+        throw new Error('Configured models cannot override gateway or credentials')
       const { configuredTaskModel } = await import('./configuredTaskModel')
-      return configuredTaskModel(input.providerId,input.model)
+      return configuredTaskModel(input.providerId, input.model)
     }
     if (!input.gatewayUrl?.trim() || !input.model?.trim())
       throw new Error('Model backend requires gatewayUrl and model')
@@ -203,7 +208,8 @@ export class DesktopAgentTaskService implements AgentTaskService {
     existing: AgentTaskRecord,
     override: AgentTaskExecutorOverride,
     options: AgentTaskResumeOptions,
-    signal: AbortSignal, chat?: ChatCompletionFn
+    signal: AbortSignal,
+    chat?: ChatCompletionFn
   ) {
     const saved = existing.plan?.steps.length ? defaultPlannerFor(existing) : undefined
     if (existing.backend === 'model') {
@@ -228,7 +234,12 @@ export class DesktopAgentTaskService implements AgentTaskService {
     return { planner, executor: executor ?? createCoreToolExecutor(), reflector: undefined }
   }
 
-  private launch(task: AgentTaskRecord, override: AgentTaskExecutorOverride, options: AgentTaskResumeOptions, chat?: ChatCompletionFn) {
+  private launch(
+    task: AgentTaskRecord,
+    override: AgentTaskExecutorOverride,
+    options: AgentTaskResumeOptions,
+    chat?: ChatCompletionFn
+  ) {
     const controller = this.beginRun(task.id)
     const execute = async () => {
       try {
@@ -250,8 +261,12 @@ export class DesktopAgentTaskService implements AgentTaskService {
           'Could not start or persist the task. Check the selected backend.'
         )
         if (failure.event) {
-          this.store.save(failure.record)
-          this.store.appendEvent(task.id, failure.event)
+          try {
+            this.store.commit(failure.record, [failure.event])
+          } catch {
+            // Last-resort snapshot write; the event log may still be ahead and is reconciled on restart.
+            this.store.save(failure.record)
+          }
         }
         if (!options.background && !controller.signal.aborted) throw error
         return failure.record
@@ -297,7 +312,8 @@ export class DesktopAgentTaskService implements AgentTaskService {
     options: AgentTaskResumeOptions = {}
   ): Promise<AgentTaskRecord> {
     this.recoverInterrupted()
-    const config = options.providerId !== undefined || options.gatewayUrl !== undefined ? await this.modelConfig(options) : undefined
+    const config =
+      options.providerId !== undefined || options.gatewayUrl !== undefined ? await this.modelConfig(options) : undefined
     const existing = this.store.get(taskId)
     if (!existing) throw new Error('Agent task not found: ' + taskId)
     if (this.isRunning(taskId)) throw new Error('Agent task is already running')
@@ -308,7 +324,8 @@ export class DesktopAgentTaskService implements AgentTaskService {
     if (existing.backend && options.useHermes && existing.backend !== 'hermes')
       throw new Error('Cannot switch the original backend')
     if (existing.backend === 'model') {
-      if (!config || options.providerId !== existing.providerId) throw new Error('Use the original model and gateway to resume')
+      if (!config || options.providerId !== existing.providerId)
+        throw new Error('Use the original model and gateway to resume')
       if (config.endpointHash !== existing.endpointHash || config.model !== existing.model)
         throw new Error('Use the original model and gateway to resume')
     }
