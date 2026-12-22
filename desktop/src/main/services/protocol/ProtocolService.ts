@@ -22,9 +22,9 @@ import { parseMcpInstallProtocolUrl } from './handlers/mcpInstall'
 import { handleNavigateProtocolUrl } from './handlers/navigate'
 import { handleProvidersProtocolUrl } from './handlers/providersImport'
 
-export const CHERRY_STUDIO_PROTOCOL = 'cherrystudio'
+export const CHERRY_STUDIO_PROTOCOL = 'openagent-desktop'
 
-const DESKTOP_FILE_NAME = 'cherrystudio-url-handler.desktop'
+const DESKTOP_FILE_NAME = 'openagent-desktop-url-handler.desktop'
 const execAsync = promisify(exec)
 const logger = loggerService.withContext('ProtocolService')
 
@@ -151,7 +151,9 @@ export class ProtocolService extends BaseService {
   }
 
   private registerProtocolScheme() {
-    if (DEV_PROFILE_ROOT) return
+    // Secondary profiles must not take over the installed application's protocol handler.
+    if (DEV_PROFILE_ROOT || process.argv.some((arg) => arg === '--user-data-dir' || arg.startsWith('--user-data-dir=')))
+      return
 
     // In dev, Electron needs the app entry as an absolute path; launchers often
     // pass "." as argv[1], which becomes invalid when the OS invokes the
@@ -266,7 +268,7 @@ export class ProtocolService extends BaseService {
 
   /**
    * Sets up deep linking for the AppImage build on Linux by creating a .desktop file.
-   * This allows the OS to open cherrystudio:// URLs with this App.
+   * This allows the OS to open openagent-desktop:// URLs with this App.
    */
   private async setupAppImageDeepLink(): Promise<void> {
     // Only run on Linux and when packaged as an AppImage
@@ -284,7 +286,7 @@ export class ProtocolService extends BaseService {
       }
 
       const desktopFileContent = `[Desktop Entry]
-Name=Cherry Studio
+Name=Open Agent Desktop
 Exec=${escapePathForExec(appPath)} %U
 Terminal=false
 Type=Application

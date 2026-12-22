@@ -19,10 +19,10 @@ const logger = loggerService.withContext('Preboot')
 
 export function getNormalizedExecutablePath(): string {
   if (isLinux && process.env.APPIMAGE) {
-    return path.join(path.dirname(process.env.APPIMAGE), 'cherry-studio.appimage')
+    return path.join(path.dirname(process.env.APPIMAGE), 'open-agent-desktop.appimage')
   }
   if (isWin && isPortable) {
-    return path.join(process.env.PORTABLE_EXECUTABLE_DIR || '', 'cherry-studio-portable.exe')
+    return path.join(process.env.PORTABLE_EXECUTABLE_DIR || '', 'open-agent-desktop-portable.exe')
   }
   return app.getPath('exe')
 }
@@ -72,7 +72,7 @@ export function resolveUserDataLocation(): void {
 
   if (isPortable) {
     const portableDir = process.env.PORTABLE_EXECUTABLE_DIR
-    const portablePath = path.join(portableDir || app.getPath('exe'), 'data')
+    const portablePath = path.join(portableDir || app.getPath('exe'), 'openagent-data')
     app.setPath('userData', portablePath)
     logger.info('userData set for portable build', { portablePath })
   }

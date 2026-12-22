@@ -1,10 +1,10 @@
 {
-  "name": "CherryStudio",
-  "version": "2.2.9",
+  "name": "open-agent-desktop",
+  "version": "0.2.0-beta.1",
   "private": true,
-  "description": "A powerful AI assistant for producer.",
-  "homepage": "https://github.com/CherryHQ/cherry-studio",
-  "author": "support@cherry-ai.com",
+  "description": "Open Agent Desktop, derived from Cherry Studio.",
+  "homepage": "https://github.com/cheng200606/open-agent-desktop",
+  "author": "Open Agent Desktop contributors",
   "main": "./out/main/main.js",
   "scripts": {
     "agent-notes:check-transition": "tsx scripts/docsGovernance/verify-agent-note-transitions.ts",

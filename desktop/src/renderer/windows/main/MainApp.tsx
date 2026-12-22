@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useMemo } from 'react'
 
 import { usePreference } from '@data/hooks/usePreference'
 import { loggerService } from '@logger'
-import AppLogo from '@renderer/assets/images/logo.png'
+import AppLogo from '@renderer/assets/images/openagent.png'
 import {
   CORE_SIDEBAR_SHORTCUT_PROVIDERS,
   SidebarShortcutRegistry,
@@ -26,6 +26,7 @@ import { ThemeProvider } from '@renderer/components/ThemeProvider'
 import ToastHost from '@renderer/components/ToastHost'
 import { VoicePlaybackHost } from '@renderer/components/VoicePlaybackHost'
 import { WindowFatalFallback } from '@renderer/components/WindowFatalFallback'
+import { useTabsContext } from '@renderer/hooks/tab'
 import { useMainWindowNavigation } from '@renderer/hooks/tab'
 import { useAutoReadPreferenceSync } from '@renderer/hooks/useAutoReadPreferenceSync'
 import { useIsPrivacyUpdateRequired } from '@renderer/hooks/useIsPrivacyUpdateRequired'
@@ -75,10 +76,15 @@ function MainWindowFatalFallback(props: React.ComponentProps<typeof WindowFatalF
   )
 }
 
+function Welcome() {
+  const { openTab } = useTabsContext()
+  return <OnboardingPage onWorkbench={() => openTab('/app/task-workbench')} />
+}
+
 function BootFallback(): React.ReactElement {
   return (
     <div className="fixed inset-0 flex items-center justify-center">
-      <img src={AppLogo} alt="" className="w-25 rounded-full" />
+      <img src={AppLogo} alt="" className="size-20 rounded-2xl" />
     </div>
   )
 }
@@ -146,7 +152,7 @@ export function MainWindowContent(): React.ReactElement {
         <MandatoryGateProvider open={privacyGateOpen}>
           {providerSetupStatus === 'pending' ? (
             <Suspense fallback={<BootFallback />}>
-              <OnboardingPage />
+              <Welcome />
               <MainContentReady />
             </Suspense>
           ) : (

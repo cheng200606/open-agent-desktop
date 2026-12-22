@@ -148,6 +148,7 @@ async function loadModule() {
 }
 
 beforeEach(() => {
+  vi.stubEnv('CS_DEV_PROFILE_ROOT', undefined)
   vi.resetModules()
   setPathMock.mockReset()
   cpSyncMock.mockReset()
@@ -201,7 +202,7 @@ describe('getNormalizedExecutablePath', () => {
     stubFs()
     const { getNormalizedExecutablePath } = await loadModule()
     // path.join is globally mocked to args.join('/'); path.dirname is real.
-    expect(getNormalizedExecutablePath()).toBe(resolvePath('/home/alice/Applications/cherry-studio.appimage'))
+    expect(getNormalizedExecutablePath()).toBe(resolvePath('/home/alice/Applications/open-agent-desktop.appimage'))
   })
 
   it('Windows non-portable: returns app.getPath("exe") verbatim', async () => {
@@ -213,14 +214,16 @@ describe('getNormalizedExecutablePath', () => {
     expect(getNormalizedExecutablePath()).toBe('C:\\Program Files\\Cherry Studio\\Cherry Studio.exe')
   })
 
-  it('Windows portable: returns PORTABLE_EXECUTABLE_DIR/cherry-studio-portable.exe', async () => {
+  it('Windows portable: returns PORTABLE_EXECUTABLE_DIR/open-agent-desktop-portable.exe', async () => {
     vi.stubEnv('PORTABLE_EXECUTABLE_DIR', 'D:\\PortableApps\\CherryStudio')
     stubConstants({ isLinux: false, isWin: true, isPortable: true })
     stubElectron({ exePath: 'D:\\PortableApps\\CherryStudio\\Cherry Studio.exe' })
     stubBootConfig()
     stubFs()
     const { getNormalizedExecutablePath } = await loadModule()
-    expect(getNormalizedExecutablePath()).toBe(join('D:\\PortableApps\\CherryStudio', 'cherry-studio-portable.exe'))
+    expect(getNormalizedExecutablePath()).toBe(
+      join('D:\\PortableApps\\CherryStudio', 'open-agent-desktop-portable.exe')
+    )
   })
 })
 
@@ -323,10 +326,10 @@ describe('resolveUserDataLocation', () => {
       const { resolveUserDataLocation } = await loadModule()
       resolveUserDataLocation()
 
-      expect(mkdirSync).toHaveBeenCalledWith('/private/tmp/cherry-profile/userData', { recursive: true })
-      expect(mkdirSync).toHaveBeenCalledWith('/private/tmp/cherry-profile/home/temp', { recursive: true })
-      expect(setPathMock).toHaveBeenCalledWith('temp', '/private/tmp/cherry-profile/home/temp')
-      expect(setPathMock).toHaveBeenCalledWith('userData', '/private/tmp/cherry-profile/userData')
+      expect(mkdirSync).toHaveBeenCalledWith(join('/private/tmp/cherry-profile', 'userData'), { recursive: true })
+      expect(mkdirSync).toHaveBeenCalledWith(join('/private/tmp/cherry-profile', 'home', 'temp'), { recursive: true })
+      expect(setPathMock).toHaveBeenCalledWith('temp', join('/private/tmp/cherry-profile', 'home', 'temp'))
+      expect(setPathMock).toHaveBeenCalledWith('userData', join('/private/tmp/cherry-profile', 'userData'))
       expect(bootConfigGetMock).not.toHaveBeenCalled()
     })
 
@@ -402,7 +405,7 @@ describe('resolveUserDataLocation', () => {
       expect(setPathMock).not.toHaveBeenCalled()
     })
 
-    it('BootConfig empty + isPortable=true: setPath called with portableDir/data', async () => {
+    it('BootConfig empty + isPortable=true: setPath called with portableDir/openagent-data', async () => {
       vi.stubEnv('PORTABLE_EXECUTABLE_DIR', 'D:\\PortableApps\\CherryStudio')
       stubConstants({ isLinux: false, isWin: true, isPortable: true })
       stubElectron({ exePath: 'D:\\PortableApps\\CherryStudio\\Cherry Studio.exe' })
@@ -410,7 +413,7 @@ describe('resolveUserDataLocation', () => {
       stubFs()
       const { resolveUserDataLocation } = await loadModule()
       resolveUserDataLocation()
-      expect(setPathMock).toHaveBeenCalledWith('userData', join('D:\\PortableApps\\CherryStudio', 'data'))
+      expect(setPathMock).toHaveBeenCalledWith('userData', join('D:\\PortableApps\\CherryStudio', 'openagent-data'))
       expect(setPathMock).toHaveBeenCalledTimes(1)
     })
 
@@ -431,7 +434,7 @@ describe('resolveUserDataLocation', () => {
       // Key matches the *normalized* path, not raw exe.
       stubBootConfig({
         'app.user_data_path': {
-          [resolvePath('/home/alice/Apps/cherry-studio.appimage')]: resolvePath('/home/alice/cherry-data')
+          [resolvePath('/home/alice/Apps/open-agent-desktop.appimage')]: resolvePath('/home/alice/cherry-data')
         }
       })
       stubFs({ existsSyncImpl: () => true, accessSyncImpl: () => undefined })
@@ -446,7 +449,7 @@ describe('resolveUserDataLocation', () => {
       stubElectron({ exePath: 'D:\\PortableApps\\CherryStudio\\Cherry Studio.exe' })
       stubBootConfig({
         'app.user_data_path': {
-          [join('D:\\PortableApps\\CherryStudio', 'cherry-studio-portable.exe')]: 'D:\\Data\\Cherry'
+          [join('D:\\PortableApps\\CherryStudio', 'open-agent-desktop-portable.exe')]: 'D:\\Data\\Cherry'
         }
       })
       stubFs({ existsSyncImpl: () => true, accessSyncImpl: () => undefined })

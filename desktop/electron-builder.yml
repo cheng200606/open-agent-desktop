@@ -1,5 +1,5 @@
-appId: com.kangfenmao.CherryStudio
-productName: Cherry Studio
+appId: io.github.cheng200606.openagent.desktop
+productName: Open Agent Desktop
 electronLanguages:
   - zh-CN
   - zh-TW
@@ -14,9 +14,9 @@ directories:
   buildResources: build
 
 protocols:
-  - name: Cherry Studio
+  - name: Open Agent Desktop
     schemes:
-      - cherrystudio
+      - openagent-desktop
 files:
   - "**/*"
   - "!**/node_modules/@anthropic-ai/claude-agent-sdk-*/**" # ClaudeCodeBinaryService downloads the native runtime on demand
@@ -75,7 +75,7 @@ files:
   - "!**/dist/demo/**"
   - "!**/amd/**"
   - "!**/{.DS_Store,Thumbs.db,thumbs.db,__pycache__}"
-  - "!**/{LICENSE,license,LICENSE.*,*.LICENSE.txt,NOTICE.txt,README.md,readme.md,CHANGELOG.md}"
+  - "!**/{README.md,readme.md,CHANGELOG.md}"
   - "!node_modules/mammoth/{mammoth.browser.js,mammoth.browser.min.js}"
   - "!**/node_modules/better-sqlite3/{bin,build,deps,src}/**"
   - "!**/node_modules/{selection-hook,@earendil-works/pi-coding-agent,@earendil-works/chord,ai,@ai-sdk/gateway,undici}/docs/**"
@@ -128,6 +128,10 @@ asarUnpack:
   - "node_modules/node-screenshots-*/**" # native N-API binary must be unpacked for runtime loading
   - "node_modules/node-mac-permissions/**" # native N-API binary must be unpacked for runtime loading
 extraResources:
+  - from: "LICENSE"
+    to: "licenses/Open-Agent-Desktop-AGPL-3.0.txt"
+  - from: "THIRD_PARTY_NOTICES.md"
+    to: "licenses/THIRD_PARTY_NOTICES.md"
   - from: "resources/terminal/shellIntegration"
     to: "terminal/shellIntegration"
   - from: "out/pi-acp"
@@ -148,7 +152,7 @@ extraResources:
   - from: "node_modules/pdfjs-dist/standard_fonts"
     to: "pdfjs/standard_fonts"
 win:
-  executableName: Cherry Studio
+  executableName: Open Agent Desktop
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
   extraResources:
     # before-pack adds system-speech only for x64; extraResources .exe files use signtoolOptions below.
@@ -162,10 +166,10 @@ win:
     signingHashAlgorithms: [sha256]
   signExts:
     - .node
-  verifyUpdateCodeSignature: false
+  verifyUpdateCodeSignature: true
 nsis:
-  # Preserve the installer identity for in-place Windows upgrades.
-  guid: 41a4ccd8-bcc0-5710-9eee-0e164da68057
+  # Stable Open Agent identity. Never reuse the upstream upgrade code.
+  guid: 5031f304-9cd1-42f1-9884-59847d41c762
   artifactName: ${productName}-${version}-${arch}-setup.${ext}
   shortcutName: ${productName}
   uninstallDisplayName: ${productName}
@@ -196,15 +200,15 @@ mac:
   extendInfo:
     NSCameraUsageDescription: Application requests access to the device's camera.
     NSMicrophoneUsageDescription: Application requests access to the device's microphone.
-    NSSpeechRecognitionUsageDescription: Cherry Studio transcribes voice recordings on this device.
+    NSSpeechRecognitionUsageDescription: Open Agent Desktop transcribes voice recordings on this device.
     NSDocumentsFolderUsageDescription: Application requests access to the user's Documents folder.
     NSDownloadsFolderUsageDescription: Application requests access to the user's Downloads folder.
-    NSCalendarsUsageDescription: Cherry Studio allows local MCP servers to read and manage your calendar events.
-    NSCalendarsFullAccessUsageDescription: Cherry Studio allows local MCP servers to read and manage your calendar events.
-    NSCalendarsWriteOnlyAccessUsageDescription: Cherry Studio allows local MCP servers to create calendar events.
-    NSRemindersUsageDescription: Cherry Studio allows local MCP servers to read and manage your reminders.
-    NSRemindersFullAccessUsageDescription: Cherry Studio allows local MCP servers to read and manage your reminders.
-    NSAppleEventsUsageDescription: Cherry Studio allows local MCP servers to control other applications using AppleScript.
+    NSCalendarsUsageDescription: Open Agent Desktop allows local MCP servers to read and manage your calendar events.
+    NSCalendarsFullAccessUsageDescription: Open Agent Desktop allows local MCP servers to read and manage your calendar events.
+    NSCalendarsWriteOnlyAccessUsageDescription: Open Agent Desktop allows local MCP servers to create calendar events.
+    NSRemindersUsageDescription: Open Agent Desktop allows local MCP servers to read and manage your reminders.
+    NSRemindersFullAccessUsageDescription: Open Agent Desktop allows local MCP servers to read and manage your reminders.
+    NSAppleEventsUsageDescription: Open Agent Desktop allows local MCP servers to control other applications using AppleScript.
   target:
     - target: dmg
     - target: zip
@@ -230,7 +234,7 @@ toolsets:
   appimage: "1.0.3"
 linux:
   artifactName: ${productName}-${version}-${arch}.${ext}
-  executableName: CherryStudio
+  executableName: OpenAgentDesktop
   target:
     - target: AppImage
     - target: deb
@@ -239,18 +243,15 @@ linux:
   category: Utility
   desktop:
     entry:
-      Name: Cherry Studio
-      StartupWMClass: CherryStudio
+      Name: Open Agent Desktop
+      StartupWMClass: OpenAgentDesktop
   mimeTypes:
-    - x-scheme-handler/cherrystudio
+    - x-scheme-handler/openagent-desktop
 rpm:
   # Workaround for electron build issue on rpm package:
   # https://github.com/electron/forge/issues/3594
   fpm: ["--rpm-rpmbuild-define=_build_id_links none", "--rpm-rpmbuild-define=_binary_payload w2T0.xzdio"]
-publish:
-  provider: generic
-  url: https://releases.cherry-ai.com
-  useMultipleRangeRequest: false
+publish: null
 electronDownload:
   mirror: https://npmmirror.com/mirrors/electron/
 beforePack: scripts/packaging/before-pack.js
@@ -260,30 +261,16 @@ artifactBuildCompleted: scripts/packaging/artifact-build-completed.js
 releaseInfo:
   releaseNotes: |
     <!--LANG:en-->
-    Cherry Studio 2.2.9 - Bug fixes
+    Open Agent Desktop 0.2.0-beta.1
 
-    🐛 Bug Fixes
-    - [Chat] When an assistant has no default model, you can now send or regenerate replies with the model you select.
-    - [Backup] Nutstore now lists folders beyond the first page when you choose a backup directory.
-    - [Knowledge] Long webpage snapshot names no longer end in a broken character when shortened.
-    - [Notes] Cancelling an image upload or choosing a different image no longer inserts the previous image when it finishes loading.
-    - [Notes] Tab and Shift+Tab now move focus out of the table action menu.
-    - [Notes] Turkish command searches now match words containing a dotted capital İ.
-    - [Markdown] Single-line `$$...$$` formulas now render as display math in task lists marked with an uppercase X or a tab.
-    - [API Gateway] Chat Completions now accepts PDF attachments whose data URLs omit the media type.
-    - [Profile] The avatar picker no longer closes immediately when reopened.
+    - Review interrupted steps before resuming a task.
+    - Choose an enabled text model without re-entering its key.
+    - This test build uses a separate application profile and manual updates.
 
     <!--LANG:zh-CN-->
-    Cherry Studio 2.2.9 - 问题修复
+    Open Agent Desktop 0.2.0-beta.1
 
-    🐛 问题修复
-    - [聊天] 助手未设置默认模型时，也能使用手动选择的模型发送消息或重新生成回复。
-    - [备份] 选择坚果云备份目录时，可以看到第一页之后的文件夹。
-    - [知识库] 自动缩短网页快照名称时，末尾不再出现乱码。
-    - [笔记] 取消上传或改选其他图片后，先前的图片加载完成时不再误插入笔记。
-    - [笔记] 现在可以用 Tab 和 Shift+Tab 将焦点移出表格操作菜单。
-    - [笔记] 土耳其语命令搜索现在能匹配含带点大写字母 İ 的词。
-    - [Markdown] 使用大写 X 或制表符标记任务项时，单行 `$$...$$` 公式现在能正确显示为独立公式。
-    - [API 网关] Chat Completions 现在可以接收数据 URL 中未声明媒体类型的 PDF 附件。
-    - [个人资料] 再次打开头像选择面板时，面板不再立即关闭。
+    - 任务中断后可逐项确认并继续执行。
+    - 可选用已启用的文本模型，无需重复输入密钥。
+    - 测试版使用独立应用配置，暂时仅支持手动更新。
     <!--LANG:END-->

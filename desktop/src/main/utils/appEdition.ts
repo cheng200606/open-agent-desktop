@@ -5,5 +5,10 @@ export function getPackageEdition(): AppEdition {
 }
 
 export function getApplicationId(): string {
-  return 'com.kangfenmao.CherryStudio'
+  return 'io.github.cheng200606.openagent.desktop'
+}
+
+// Only enable when this distribution has a signed, product-owned update feed.
+export function hasManagedUpdateFeed(): boolean {
+  return false
 }

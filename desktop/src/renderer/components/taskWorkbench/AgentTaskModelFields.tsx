@@ -36,7 +36,7 @@ export function useTaskModels(enabled: boolean) {
       if (model.outputModalities?.length && !model.outputModalities.includes('text')) continue
       available.set(model.id, { providerId: model.providerId, label: name + ' · ' + model.name })
     }
-    return available
+    return new Map([...available].sort(([, a], [, b]) => a.label.localeCompare(b.label, i18n.language)))
   }, [enabled, failed, models.models, providers.providers, i18n.language])
 
   return {

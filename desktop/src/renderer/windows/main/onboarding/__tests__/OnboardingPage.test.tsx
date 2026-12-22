@@ -626,6 +626,7 @@ describe('OnboardingPage', () => {
     await waitFor(() =>
       expect(MockUsePreferenceUtils.getPreferenceValue('app.privacy.data_collection.enabled')).toBe(false)
     )
+    await openProviderSetup()
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' }))
 
     await waitFor(() => expect(oauthWithCherryInMock).toHaveBeenCalledTimes(1))
@@ -638,6 +639,7 @@ describe('OnboardingPage', () => {
     cloudMocks.appEdition = 'cn'
     render(<OnboardingPage />)
 
+    await openProviderSetup()
     await user.click(screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' }))
 
     await waitFor(() => expect(oauthWithCherryInMock).toHaveBeenCalledTimes(1))
@@ -648,6 +650,7 @@ describe('OnboardingPage', () => {
     const user = userEvent.setup()
     render(<OnboardingPage enableCherryAccountLogin />)
 
+    await openProviderSetup()
     await user.click(screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' }))
 
     await waitFor(() => expect(oauthWithCherryInMock).toHaveBeenCalledTimes(1))
@@ -660,6 +663,7 @@ describe('OnboardingPage', () => {
     render(<OnboardingPage enableCherryAccountLogin />)
 
     expect(screen.queryByRole('button', { name: 'onboarding.welcome.login_cherryin' })).not.toBeInTheDocument()
+    await openProviderSetup()
     await user.click(await screen.findByRole('button', { name: 'onboarding.welcome.login_cherry_cloud' }))
 
     expect(cloudMocks.ipcRequest).toHaveBeenCalledWith('cherry_cloud.login.start')
@@ -859,10 +863,11 @@ describe('OnboardingPage', () => {
   })
 
   it('disables login while waiting and restores the action after timeout', async () => {
-    vi.useFakeTimers()
     oauthWithCherryInMock.mockImplementation(() => new Promise<string>(() => {}))
     render(<OnboardingPage />)
 
+    await openProviderSetup()
+    vi.useFakeTimers()
     const loginButton = screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' })
     await act(async () => fireEvent.click(loginButton))
 
@@ -893,6 +898,7 @@ describe('OnboardingPage', () => {
 
     render(<OnboardingPage />)
 
+    await openProviderSetup()
     fireEvent.click(screen.getByRole('button', { name: /onboarding\.welcome\.login_cherryin/ }))
 
     await waitFor(() => expect(screen.getByTestId('model-settings')).toBeInTheDocument())
@@ -912,6 +918,7 @@ describe('OnboardingPage', () => {
 
     render(<OnboardingPage />)
 
+    await openProviderSetup()
     fireEvent.click(screen.getByRole('button', { name: /onboarding\.welcome\.login_cherryin/ }))
 
     expect(await screen.findByTestId('provider-settings')).toBeInTheDocument()
@@ -926,6 +933,7 @@ describe('OnboardingPage', () => {
     const user = userEvent.setup()
     render(<OnboardingPage />)
 
+    await openProviderSetup()
     await user.click(screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' }))
     expect(await screen.findByText('settings.provider.oauth.cherryIn.missing_keys')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'onboarding.welcome.login_cherryin' })).toBeEnabled()

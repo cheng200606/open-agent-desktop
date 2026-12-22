@@ -1,0 +1,143 @@
+.welcome {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  align-items: center;
+  background: radial-gradient(ellipse at 78% 48%, rgba(39, 176, 157, 0.09), transparent 52%);
+}
+.frame {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  width: min(88%, 1080px);
+  margin: auto;
+  gap: 4%;
+  padding: 36px 0;
+}
+.copy {
+  padding-left: 3%;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font: 650 25px/1.2 system-ui;
+  letter-spacing: -1px;
+}
+.brand img {
+  width: 44px;
+  border-radius: 12px;
+}
+.copy h1 {
+  font-size: clamp(34px, 3.7vw, 54px);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.22;
+  margin: 40px 0 18px;
+  text-wrap: balance;
+}
+.copy p {
+  font-size: 16px;
+  line-height: 1.85;
+  color: var(--muted-foreground);
+  max-width: 425px;
+  margin: 0;
+  text-wrap: pretty;
+}
+.actions {
+  margin: 34px 0 17px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.actions button {
+  height: auto;
+  min-height: 46px;
+  padding: 10px 20px;
+  border-radius: 12px;
+  font-size: 15px;
+  gap: 10px;
+  white-space: normal;
+}
+.actions button:first-child {
+  background: #09685e;
+  color: white;
+  box-shadow: 0 5px 20px #09685e26;
+}
+.actions button:first-child:hover {
+  background: #07534b;
+}
+.copy small {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+.art {
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  position: relative;
+  color: #309487;
+  background: radial-gradient(circle, #69c9bb30, transparent 60%);
+}
+.art > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.art img {
+  width: 27%;
+  border-radius: 28%;
+  box-shadow: 0 22px 50px #003e4130;
+  transform: rotate(-7deg);
+}
+.art span {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 12%;
+  aspect-ratio: 1;
+  background: var(--background);
+  border: 1px solid #549f973d;
+  box-shadow: 0 8px 26px #003e411a;
+  border-radius: 30%;
+  top: 53%;
+  left: 11%;
+}
+.art span:last-child {
+  top: 31%;
+  left: 76%;
+}
+.art span svg {
+  width: 47%;
+  height: 47%;
+  stroke-width: 1.6;
+}
+@media (max-width: 840px) {
+  .frame {
+    display: block;
+    max-width: 460px;
+  }
+  .art {
+    display: none;
+  }
+  .copy {
+    padding: 0;
+  }
+  .actions button {
+    flex: 1 1 auto;
+  }
+}
+@media (max-height: 590px) {
+  .frame {
+    padding: 15px 0;
+  }
+  .copy h1 {
+    margin-top: 18px;
+  }
+  .actions {
+    margin-top: 18px;
+  }
+  .art {
+    max-width: 65vh;
+  }
+}

@@ -120,11 +120,16 @@ import { autoUpdater } from 'electron-updater'
 
 import { application } from '@application'
 import { regionService } from '@main/services/RegionService'
+import { hasManagedUpdateFeed } from '@main/utils/appEdition'
 import { UpgradeChannel } from '@shared/data/preference/preferenceTypes'
 import { APP_NAME } from '@shared/utils/constants'
 import { shouldReportFailure } from '@shared/utils/errorReporting'
 
 import { AppUpdaterService, classifyUpdateFailure } from '../AppUpdaterService'
+
+vi.mock('@main/utils/appEdition', () => ({
+  hasManagedUpdateFeed: vi.fn(() => true)
+}))
 
 describe('AppUpdaterService', () => {
   let appUpdater: AppUpdaterService
@@ -146,6 +151,23 @@ describe('AppUpdaterService', () => {
     autoUpdater.allowDowngrade = false
     autoUpdater.disableDifferentialDownload = false
     appUpdater = new AppUpdaterService()
+  })
+
+  it('blocks all update and release-history entry points without a managed product feed', async () => {
+    vi.mocked(hasManagedUpdateFeed).mockReturnValue(false)
+    try {
+      expect(await appUpdater.queryUpdateAvailability()).toEqual({ status: 'unsupported' })
+      expect(await appUpdater.getReleaseHistory()).toBeNull()
+      expect(await appUpdater.getLatestReleaseNotes()).toBeNull()
+      await appUpdater.checkForUpdates()
+      appUpdater.quitAndInstall()
+      expect(autoUpdater.checkForUpdates).not.toHaveBeenCalled()
+      expect(netFetchMock).not.toHaveBeenCalled()
+      expect(releaseNotesCheckMock).not.toHaveBeenCalled()
+      expect(regionService.getCountry).not.toHaveBeenCalled()
+    } finally {
+      vi.mocked(hasManagedUpdateFeed).mockReturnValue(true)
+    }
   })
 
   describe('upgrade release notes', () => {
