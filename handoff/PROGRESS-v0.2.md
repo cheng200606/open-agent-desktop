@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-015 增量 · 2026-12-22
+
+[OA-015](status/OA-015.md)：新增 Self-Improvement MVP（`shared/ai/runtime/selfImprovement.ts`）——Harness + Skill 优化闭环最小实现：Observe/Diagnose（复用 `analyzeFailures`）→ Hypothesize（dominant 失败类型→Harness/Skill 假设）→ Experiment/Evaluate（注入 `EvaluationRunner`，`ExperimentTracker` 记录 + OA-010 门禁）→ Promote/Reject（显式批准才应用，Skill 经 `SkillRegistry.promoteWithExperiment`）→ Rollback（技能回滚到基线/调用 rollback 钩子）；含实验预算与统计。实跑：`selfImprovement.test.ts` 9 passed；shared runtime+core 11 files / 94 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
+
 ## OA-014 增量 · 2026-12-22
 
 [OA-014](status/OA-014.md)：新增技能版本化（`shared/ai/runtime/skillVersioning.ts`）——SKILL.md 解析、统一注册与 append-only 版本历史、来源/权限元数据与统一风险评估（禁用权限类别拒绝）、依赖解析、实验门禁晋级（仅 evaluated/promoted 可更新）、回滚（追加新版本）、Hermes 导入默认只读、procedural 记忆映射、版本化状态导出/加载。实跑：`skillVersioning.test.ts` 15 passed；shared runtime+core 10 files / 85 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。

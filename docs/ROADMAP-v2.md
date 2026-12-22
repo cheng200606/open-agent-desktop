@@ -223,7 +223,7 @@ Task Completion · Long-horizon · Memory · Collaboration · Recovery · Self-i
 | OA-012 | Failure Analyzer | P1 | OA-011 | 部分完成（2026-12-22 增量）：失败类型归类、分层定位（model/prompt/tool/approval/runtime/cancelled/unknown）、跨任务频次聚合与 dominant | 待补结构化错误码信号、skill/memory 层可靠信号 |
 | OA-013 | Experiment Tracker | P1 | OA-010 | 部分完成（2026-12-22 增量）：实验全记录（版本/原因/配置/报告/对比/成本/审批/晋级/回滚）、门禁失败禁晋级、版本化 JSON 往返 | 待补 IPC/UI 与文件持久化 |
 | OA-014 | Skill Versioning | P1 | OA-008、OA-013 | 部分完成（2026-12-22 增量）：`skillVersioning.ts` 统一注册、SKILL.md 解析与导入、append-only 版本历史、来源/权限与统一风险评估、依赖解析、实验门禁晋级、回滚、procedural 记忆映射 | 待补与 Cherry `SkillService`/Hermes 现有技能路径统一适配、磁盘持久化与 IPC/UI 技能中心 |
-| OA-015 | Self-Improvement MVP | P0 核心目标 | OA-011–OA-014 | 仅规划（不得提前开发；OA-011–OA-014 已具备最小基础） | 先实现 Harness + Skill 优化闭环，含隔离实验、独立评估、审批晋级与回滚 |
+| OA-015 | Self-Improvement MVP | P0 核心目标 | OA-011–OA-014 | 部分完成（2026-12-22 增量）：`selfImprovement.ts` Harness + Skill 优化闭环最小实现（Observe/Diagnose→Hypothesize→Experiment→Evaluate→Promote/Reject→Rollback，含实验预算与显式审批） | 待补与真实任务运行/评估器/Harness 配置接通、持久化与 UI；Data/Model 演化属 Phase 6 |
 
 > 状态列仅记录 2026-12-22 的当前落点，不替代各任务状态页的验收证据；“部分完成/已有代码”不表示验收通过。
 
