@@ -52,6 +52,7 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
   const [showComposer, setShowComposer] = useState(false)
   const [goal, setGoal] = useState('')
   const [backend, setBackend] = useState<AgentTaskStartInput['backend']>('local')
+  const [subagentText, setSubagentText] = useState('')
   const [settings, setSettings] = useState(manualModel)
   const catalog = useTaskModels((showComposer && backend === 'model') || !!review?.providerId)
   const [starting, setStarting] = useState(false)
@@ -176,6 +177,28 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
     }
   }
 
+  const parseSubagentItems = (
+    raw: string
+  ): Array<{ id: string; title: string; goal: string; timeoutMs?: number }> | undefined => {
+    const lines = raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (lines.length === 0) return undefined
+    return lines.map((line, index) => {
+      const separator = line.indexOf('|')
+      if (separator < 0) return { id: `subagent-${index + 1}`, title: line.slice(0, 200), goal: line }
+      const title = line.slice(0, separator).trim() || `subagent-${index + 1}`
+      const goal = line.slice(separator + 1).trim() || title
+      return { id: `subagent-${index + 1}`, title, goal }
+    })
+  }
+  const subagentItems = parseSubagentItems(subagentText)
+  const canStart =
+    !!goal.trim() &&
+    (backend !== 'model' || catalog.valid(settings)) &&
+    (backend !== 'subagent' || (subagentItems?.length ?? 0) > 0)
+
   const handleStart = async () => {
     if (starting || disabled || !goal.trim()) return
     setStarting(true)
@@ -186,12 +209,14 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
         goal: goal.trim(),
         backend,
         background: true,
-        ...(backend === 'model' ? modelInput(settings) : {})
+        ...(backend === 'model' ? modelInput(settings) : {}),
+        ...(backend === 'subagent' && subagentItems ? { subagentItems: [...subagentItems] } : {})
       })
       if (version === detailVersion.current) setSelected(view)
       setGoal('')
       setBackend('local')
       setSettings(manualModel)
+      setSubagentText('')
       setShowComposer(false)
       refresh()
     } catch (reason) {
@@ -270,6 +295,20 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
             disabled={disabled || starting}
             onChange={(event) => setGoal(event.target.value)}
           />
+          {backend === 'subagent' && (
+            <div className="flex flex-col gap-1">
+              <textarea
+                data-testid="agent-task-subagent-items"
+                className="min-h-[48px] w-full resize-y rounded-lg border border-border bg-background px-2 py-1.5 text-xs text-foreground"
+                placeholder={t('agent_task.subagent_items')}
+                maxLength={8000}
+                value={subagentText}
+                disabled={disabled || starting}
+                onChange={(event) => setSubagentText(event.target.value)}
+              />
+              <span className="text-[11px] text-muted-foreground">{t('agent_task.subagent_hint')}</span>
+            </div>
+          )}
           <div className="flex flex-wrap items-center gap-2">
             <label className="inline-flex items-center gap-1 text-xs text-muted-foreground">
               {t('models.detail.provider')}
@@ -287,13 +326,14 @@ export function AgentTaskRecoveryPanel({ disabled = false }: { readonly disabled
                 </option>
                 <option value="model">{t('agent_task.gateway')}</option>
                 <option value="hermes">WSL Hermes</option>
+                <option value="subagent">{t('agent_task.subagent')}</option>
               </select>
             </label>
             <Button
               variant="default"
               size="sm"
               className="ml-auto"
-              disabled={disabled || starting || !goal.trim() || (backend === 'model' && !catalog.valid(settings))}
+              disabled={disabled || starting || !canStart}
               onClick={() => void handleStart()}
               data-testid="agent-task-submit">
               {starting ? t('agent.tasks.runSummary.running') : t('agent.tasks.run')}

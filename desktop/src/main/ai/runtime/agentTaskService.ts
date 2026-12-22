@@ -32,6 +32,8 @@ import {
   createModelStepExecutor,
   createOpenAiCompatibleChat
 } from './modelPlanner'
+import type { SubagentRunner } from './subagentManager'
+import { createSubagentTaskExecutor, createSubagentTaskPlanner, type SubagentTaskItem } from './subagentTaskRuntime'
 
 const logger = loggerService.withContext('AgentTaskRecoveryService')
 
@@ -50,6 +52,14 @@ export interface AgentTaskResumeOptions extends Pick<
   readonly useHermes?: boolean
   /** Explicit Hermes bridge options; defaults to the Task Workbench runtime bridge. */
   readonly hermes?: HermesRuntimeAdapterOptions
+  /** Sub-agent work items for a `subagent` task, used only when no plan was persisted. */
+  readonly subagentItems?: readonly SubagentTaskItem[]
+  /** Maximum parallel sub-agents (default 3). */
+  readonly maxConcurrency?: number
+  /** Per-sub-agent timeout in milliseconds. */
+  readonly subagentTimeoutMs?: number
+  /** Explicit read-only sub-agent runner (tests/caller injection). */
+  readonly subagentRunner?: SubagentRunner
 }
 
 export interface AgentTaskService {
@@ -89,6 +99,16 @@ function summarize(task: AgentTaskRecord): AgentTaskRecoverySummary {
  * Default planner used when resuming without an explicit plan: continues from
  * the persisted plan when present, otherwise plans a single local step.
  */
+function planItemsFromTask(task: AgentTaskRecord): SubagentTaskItem[] {
+  return (task.plan?.steps ?? [])
+    .filter((step) => step.id.startsWith('subagent-'))
+    .map((step) => ({
+      id: step.id.slice('subagent-'.length),
+      title: step.title.replace(/^subagent:\s*/, ''),
+      goal: step.description ?? step.title
+    }))
+}
+
 function defaultPlannerFor(task: AgentTaskRecord): AgentPlanner {
   if (task.plan && task.plan.steps.length > 0) {
     const persistedPlan = task.plan
@@ -220,6 +240,23 @@ export class DesktopAgentTaskService implements AgentTaskService {
         reflector: createModelReflector(chat)
       }
     }
+    if (existing.backend === 'subagent') {
+      const items = options.subagentItems
+      if (!saved && (!items || items.length === 0)) throw new Error('Subagent backend requires subagentItems')
+      const planner = override.planner ?? saved ?? createSubagentTaskPlanner(items ?? [])
+      const executor =
+        override.executor ??
+        createSubagentTaskExecutor({
+          items: items ?? planItemsFromTask(existing),
+          ...(options.maxConcurrency !== undefined ? { runtime: { maxConcurrency: options.maxConcurrency } } : {}),
+          ...(options.subagentRunner !== undefined ? { runtime: { runner: options.subagentRunner } } : {}),
+          ...(options.subagentTimeoutMs !== undefined
+            ? { runtime: { defaultTimeoutMs: options.subagentTimeoutMs } }
+            : {}),
+          ...(chat ? { runtime: { chat } } : {})
+        })
+      return { planner, executor, reflector: undefined }
+    }
     const hermes = existing.backend === 'hermes' || (!existing.backend && (options.useHermes || options.hermes))
     const planner = override.planner ?? saved ?? (hermes ? createHermesPlanner() : defaultPlannerFor(existing))
     let executor = override.executor
@@ -285,7 +322,10 @@ export class DesktopAgentTaskService implements AgentTaskService {
     const goal = input.goal.trim()
     if (!goal) throw new Error('A task goal is required')
     if (input.backend !== 'model' && input.providerId !== undefined) throw new Error('Invalid model backend')
-    const config = input.backend === 'model' ? await this.modelConfig(input) : undefined
+    const config =
+      input.backend === 'model' || (input.backend === 'subagent' && input.gatewayUrl !== undefined)
+        ? await this.modelConfig(input)
+        : undefined
     const task: AgentTaskRecord = {
       ...createAgentTask({
         id: 'agent-' + crypto.randomUUID(),
@@ -301,6 +341,19 @@ export class DesktopAgentTaskService implements AgentTaskService {
         attempt: 0
       })
       return this.launch(this.store.create({ ...task, plan }), {}, input)
+    }
+    if (input.backend === 'subagent') {
+      const items = input.subagentItems ?? []
+      if (items.length === 0) throw new Error('Subagent backend requires at least one subagent item')
+      const plan = await createSubagentTaskPlanner(items)({ goal, attempt: 0 })
+      const subagentOptions: AgentTaskResumeOptions = {
+        ...input,
+        subagentItems: items,
+        ...(input.maxConcurrency !== undefined ? { maxConcurrency: input.maxConcurrency } : {}),
+        ...(input.subagentTimeoutMs !== undefined ? { subagentTimeoutMs: input.subagentTimeoutMs } : {})
+      }
+      // Subagent acceptance may use the model gateway when supplied, but no model is required.
+      return this.launch(this.store.create({ ...task, plan }), {}, subagentOptions, config?.chat)
     }
     this.store.create(task)
     return this.launch(task, {}, input, config?.chat)
@@ -336,7 +389,8 @@ export class DesktopAgentTaskService implements AgentTaskService {
     const confirmed = options.confirmStepIds ?? []
     if (unknown.length !== confirmed.length || unknown.some((id) => !confirmed.includes(id)))
       throw new Error('Confirm interrupted steps before resuming')
-    if (existing.backend !== 'model' && config) throw new Error('Cannot switch the original backend')
+    if (existing.backend !== 'model' && existing.backend !== 'subagent' && config)
+      throw new Error('Cannot switch the original backend')
     return this.launch(existing, override, options, config?.chat)
   }
 }

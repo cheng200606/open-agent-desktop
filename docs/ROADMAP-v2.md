@@ -37,7 +37,7 @@
 | # | 能力 | 含义 | 当前落点（已有基础/待补） |
 |---|---|---|---|
 | 01 | Autonomous Planning 自主规划 | 理解模糊目标、分析约束、分解任务、制定并动态调整计划 | `modelPlanner.ts`、`AgentRuntime`（Planner/Executor/Reflector/Retry）已有最小闭环；动态重规划与约束建模待补 |
-| 02 | Multi-Agent Collaboration 多智能体协作 | 专业 Agent 分配、并行、交换结果、处理冲突，主 Agent 对质量负责 | `subagent.ts`/`subagentManager.ts` 已有有界只读并行最小实现（T36，未接入产品）；Coordinator 与权限隔离待补 |
+| 02 | Multi-Agent Collaboration 多智能体协作 | 专业 Agent 分配、并行、交换结果、处理冲突，主 Agent 对质量负责 | `subagent.ts`/`subagentManager.ts` 有界只读并行最小实现（T36）；2026-12-22 已接入产品任务流程（`subagent` 后端 + 主任务验收）；Coordinator 与写权限隔离待补 |
 | 03 | Persistent Memory 持续记忆 | 不只聊天，还积累经验、项目知识、失败原因、有效流程、用户偏好 | `workspaceMemory.ts`、`agentMemory.ts`、memory MCP、知识库已有局部；统一四层记忆与检索融合待补 |
 | 04 | Tool and Environment Interaction 环境交互 | MCP、Skills、文件系统、终端、浏览器、桌面、仿真环境 | Cherry 已有 MCP/工具/Computer Use/Browser 基础；统一 Capability/Tool 模型与任务接入待补 |
 | 05 | Self-Evaluation 自主评估 | 独立测试、Benchmark、真实环境验证任务质量，而非模型自评 | `agentEvaluator.ts`（8 指标，T31/T33）已有最小套件；Benchmark 管理、失败分析、回归报告待补 |
@@ -125,7 +125,7 @@ L1 Infrastructure        模型适配器、SQLite、文件存储、向量检索�
 ### Phase 5 — Multi-Agent Orchestration（P1）
 - 目标：Supervisor 架构——主 Agent（目标/分解/调度/质量控制）+ Research/Coding/Testing/Memory Agent + 独立 Evaluator。
 - 能力：子 Agent 创建销毁、任务委派与并行、共享上下文、Agent 间通信、结果汇总与冲突处理、Token/时间/资源预算、Agent 权限隔离。
-- 已有基础：T36 只读并行子智能体最小实现；待补：Coordinator 编排接入产品、写权限子 Agent 的审批隔离、整体质量高于单 Agent 基线的对照证据。
+- 已有基础：T36 只读并行子智能体最小实现；2026-12-22 已接入产品任务流程（`subagentTaskRuntime`/`agentTaskService` `subagent` 后端/IPC/UI + 主任务验收），真实模型 Harness 闭环验收通过；待补：Coordinator 完整编排、写权限子 Agent 的审批隔离、整体质量高于单 Agent 基线的对照证据。
 - 验收：真实复杂任务分配多 Agent 并行完成独立子任务，正确整合、处理失败与冲突，且整体质量高于合理的单 Agent 基线。
 
 ### Phase 6 — Adaptive Optimization & Model Evolution（长期研究，P2）

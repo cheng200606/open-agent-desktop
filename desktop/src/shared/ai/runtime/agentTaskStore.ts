@@ -58,7 +58,7 @@ export const snapshotSchema = z.object({
   updatedAt: z.string(),
   lastError: z.string().optional(),
   result: z.string().optional(),
-  backend: z.enum(['local', 'model', 'hermes']).optional(),
+  backend: z.enum(['local', 'model', 'hermes', 'subagent']).optional(),
   model: z.string().optional(),
   providerId: z.string().optional(),
   endpointHash: z.string().optional(),

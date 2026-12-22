@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## Phase 5 子智能体接入 + 真实模型 Harness 闭环 · 2026-12-22
+
+[evidence/OA-015-phase5-subagent-model.md](evidence/OA-015-phase5-subagent-model.md)：新增 `main/ai/runtime/subagentTaskRuntime.ts` 与 `modelHarnessRunner.ts`。子智能体接入产品任务流程：`agentTaskService` 支持 `subagent` 后端（只读并行子任务 + 主任务验收，失败/超时子任务使主任务 FAILED 不局部验收）、IPC schema 与 `AgentTaskRecoveryPanel`（backend 选项+子任务条目输入，18 个 locale 新增键并通过 i18n-check）。真实模型 Harness 闭环：`createModelHarnessRunner` 接真实 `AgentRuntime`+`modelPlanner` 与授权 WorkBuddy 网关（`deepseek-v4.1-flash`，合成提示），`modelHarness.manual.test.ts` gated 验收 **1 passed (16.75s)**；假 transport 单测 2 passed。实跑：subagentTask 4 passed、panel 11 passed、main 6 files/47 passed、shared 11 files/94 passed；oxlint 0 errors/1 既有 warning；node/web/e2e typecheck 0 errors；electron-vite build 成功(20.54s)；i18n-check 通过(160334 条)。未跑真实 Electron 窗口 E2E。未提交、推送或发布。
+
 ## OA-015 Runner 接通 · 2026-12-22
 
 [OA-015](status/OA-015.md) 增量：[evidence/OA-015-node26-acceptance.md](evidence/OA-015-node26-acceptance.md)：新增 `main/ai/runtime/runtimeEvaluationRunner.ts`，将 `EvaluationRunner<HarnessCandidate>` 接入真实 `AgentRuntime` + `AgentEvaluator`（retryPolicy→maxAttempts、taskDecomposition→步骤数、toolSelection→toolName）；`evaluateCandidate` 支持 `baselineCandidate` 与 `gate` 透传；修复 `skillVersioning.rollback` 类型与未使用 `now`。Node v26.15.1（`.m0/node-v26.15.1-win-x64`）下实跑：`oa015-acceptance.ts` 8/8 通过（0.5→0.75 成功率提升、promote/rollback、skill gate/rollback）；oxlint 全量 0 errors / 1 既有 warning；typecheck node/web/e2e 均 exit 0；electron-vite build 成功（21.40s）；shared 11 files/94 passed、main 13 files/75 passed。日志 `.m0/logs/`（不提交）。未跑真实 Electron/WSL；默认 executor 为确定性模拟，未接真实模型。未提交、推送或发布。

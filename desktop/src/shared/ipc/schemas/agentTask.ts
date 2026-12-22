@@ -34,16 +34,27 @@ export interface AgentTaskRecoverySummary {
   readonly hasResult?: boolean
 }
 
+export interface AgentTaskSubagentItem {
+  readonly id: string
+  readonly title: string
+  readonly goal: string
+  readonly timeoutMs?: number
+}
+
 export interface AgentTaskStartInput {
   readonly background?: boolean
   readonly goal: string
-  readonly backend: 'local' | 'hermes' | 'model'
+  readonly backend: 'local' | 'hermes' | 'model' | 'subagent'
   readonly maxAttempts?: number
   readonly model?: string
   readonly providerId?: string
   readonly gatewayUrl?: string
   readonly apiKey?: string
   readonly steps?: readonly string[]
+  /** Work items for a `subagent` task (independent read-only sub-agents run in parallel). */
+  readonly subagentItems?: readonly AgentTaskSubagentItem[]
+  readonly maxConcurrency?: number
+  readonly subagentTimeoutMs?: number
 }
 
 export const agentTaskRequestSchemas = {
@@ -55,14 +66,30 @@ export const agentTaskRequestSchemas = {
     input: z
       .object({
         goal: z.string().trim().min(1).max(4000),
-        backend: z.enum(['local', 'hermes', 'model']),
+        backend: z.enum(['local', 'hermes', 'model', 'subagent']),
         background: z.boolean().optional(),
         maxAttempts: z.number().int().min(1).max(10).optional(),
         model: z.string().min(1).optional(),
         providerId: z.string().trim().min(1).max(256).optional(),
         gatewayUrl: z.string().min(1).optional(),
         apiKey: z.string().optional(),
-        steps: z.array(z.string().trim().min(1).max(4000)).min(1).max(100).optional()
+        steps: z.array(z.string().trim().min(1).max(4000)).min(1).max(100).optional(),
+        subagentItems: z
+          .array(
+            z
+              .object({
+                id: z.string().trim().min(1).max(128),
+                title: z.string().trim().min(1).max(500),
+                goal: z.string().trim().min(1).max(4000),
+                timeoutMs: z.number().int().min(1).max(600000).optional()
+              })
+              .strict()
+          )
+          .min(1)
+          .max(20)
+          .optional(),
+        maxConcurrency: z.number().int().min(1).max(8).optional(),
+        subagentTimeoutMs: z.number().int().min(1).max(600000).optional()
       })
       .strict(),
     output: z.custom<AgentTaskView>()
@@ -82,7 +109,23 @@ export const agentTaskRequestSchemas = {
         providerId: z.string().trim().min(1).max(256).optional(),
         gatewayUrl: z.string().min(1).optional(),
         model: z.string().min(1).optional(),
-        apiKey: z.string().optional()
+        apiKey: z.string().optional(),
+        subagentItems: z
+          .array(
+            z
+              .object({
+                id: z.string().trim().min(1).max(128),
+                title: z.string().trim().min(1).max(500),
+                goal: z.string().trim().min(1).max(4000),
+                timeoutMs: z.number().int().min(1).max(600000).optional()
+              })
+              .strict()
+          )
+          .min(1)
+          .max(20)
+          .optional(),
+        maxConcurrency: z.number().int().min(1).max(8).optional(),
+        subagentTimeoutMs: z.number().int().min(1).max(600000).optional()
       })
       .strict(),
     output: z.custom<AgentTaskView>()

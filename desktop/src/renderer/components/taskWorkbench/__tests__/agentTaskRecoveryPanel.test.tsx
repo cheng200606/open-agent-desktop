@@ -173,6 +173,34 @@ describe('AgentTaskRecoveryPanel', () => {
     )
   })
 
+  it('starts a read-only subagent task with parsed subagent items', async () => {
+    mocks.request.mockImplementation(async (route: string) => {
+      if (route === 'agent_task.list') return []
+      if (route === 'agent_task.start') return { task: { ...pausedTask, state: 'COMPLETED' }, events: [] }
+      throw new Error(`Unexpected route: ${route}`)
+    })
+    render(<AgentTaskRecoveryPanel />)
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledWith('agent_task.list'))
+    fireEvent.click(screen.getByTestId('agent-task-new'))
+    fireEvent.change(screen.getByTestId('agent-task-goal'), { target: { value: '并行分析两个文件' } })
+    fireEvent.change(screen.getByTestId('agent-task-backend'), { target: { value: 'subagent' } })
+    fireEvent.change(screen.getByTestId('agent-task-subagent-items'), {
+      target: { value: '分析 A | 读取 a.md 并总结\n读取 b.md 并总结' }
+    })
+    fireEvent.click(screen.getByTestId('agent-task-submit'))
+    await waitFor(() =>
+      expect(mocks.request).toHaveBeenCalledWith('agent_task.start', {
+        background: true,
+        goal: '并行分析两个文件',
+        backend: 'subagent',
+        subagentItems: [
+          { id: 'subagent-1', title: '分析 A', goal: '读取 a.md 并总结' },
+          { id: 'subagent-2', title: '读取 b.md 并总结', goal: '读取 b.md 并总结' }
+        ]
+      })
+    )
+  })
+
   it('shows a stop button for a running task and calls cancel IPC', async () => {
     const runningTask = { ...pausedTask, state: 'RUNNING' as const }
     mocks.request.mockImplementation(async (route: string) => {
