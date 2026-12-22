@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-013 增量 · 2026-12-22
+
+[OA-013](status/OA-013.md)：新增 Experiment Tracker（`shared/ai/runtime/experimentTracker.ts`）——记录原始/修改版本、原因、配置、基线/候选报告、对比、成本、审批、晋级与回滚；门禁失败的候选禁止晋级；支持版本化 JSON 往返；`experimentTracker.test.ts` 6 passed，shared runtime 5 files / 37 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
+
 ## OA-012 增量 · 2026-12-22
 
 [OA-012](status/OA-012.md)：新增 Failure Analyzer（`shared/ai/runtime/failureAnalyzer.ts`）——基于既有 `classifyErrorCategory` 与轨迹上下文归类失败类型与分层（model/prompt/tool/approval/runtime/cancelled/unknown），跨任务聚合频次与 dominant 失败、支持取消单独归类与重试恢复计数；`failureAnalyzer.test.ts` 9 passed，shared runtime 4 files / 31 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
