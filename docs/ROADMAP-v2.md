@@ -216,7 +216,7 @@ Task Completion · Long-horizon · Memory · Collaboration · Recovery · Self-i
 | OA-005 | 权限审批和取消机制 | P0 | OA-003、OA-004 | 部分完成：权限/风险模型与门禁（T30/T31/T38），取消信号（T33） | 待补统一审批 UI/审计与旧任务契约兼容回归 |
 | OA-006 | 事件总线与执行轨迹 | P0 | OA-002 | 部分完成：Core 事件总线与会话/消息/审批事件（T29/T30/T31）；2026-12-22 增量补齐通用 AgentRuntime 全生命周期轨迹映射（traceId=taskId、task.created/started/paused、工具步骤事件、重试 reflected、CANCELLED） | 待补事件持久化与 trace 导出、工具审批事件接入 |
 | OA-007 | Agent 失败恢复机制 | P1 | OA-003、OA-006 | 已有代码+自动化验证：中断恢复、检查点持久化、备份（T32/T33/T37） | 待补长任务检查点续跑、压缩后目标/约束保留、真实重复恢复验证 |
-| OA-008 | 四层记忆接口 | P1 | OA-003 | 仅规划（现有 workspaceMemory/agentMemory/memory MCP 局部） | 统一 Working/Episodic/Semantic/Procedural + Project 接口，落在现有 SQLite/memory 基础设施 |
+| OA-008 | 四层记忆接口 | P1 | OA-003 | 部分完成（2026-12-22 增量）：`shared/ai/runtime/memory.ts` 四层接口 + provenance/版本回滚/consolidation/过期/配额、`main/ai/runtime/fileMemoryStore.ts` 文件持久化、`shared/ai/runtime/memoryRecall.ts` 轨迹→情景记忆与召回 | 待补与现有 workspaceMemory/agentMemory/memory MCP 统一适配、IPC/UI 记忆中心、加密评估 |
 | OA-009 | 记忆检索与来源追踪 | P1 | OA-008 | 仅规划 | 语义召回、provenance（来源/置信度/时间/版本）、删除后不再召回 |
 | OA-010 | Benchmark 基础设施 | P1 | OA-006 | 部分完成（2026-12-22 增量）：套件指纹/校验、可复现报告序列化、版本对比与晋级门槛 | 待补任务集管理（导入/版本化）与对比报告落盘 |
 | OA-011 | Task Evaluator | P1 | OA-010 | 部分完成（2026-12-22 增量）：8 指标套件 + Trajectory Evaluator（从持久化任务轨迹独立推导证据）+ `evaluatePersistedTasks` | 待补与期望工具清单对照、IPC/UI 报告持久化 |

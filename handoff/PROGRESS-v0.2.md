@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-008 增量 · 2026-12-22
+
+[OA-008](status/OA-008.md)：新增四层记忆接口（`shared/ai/runtime/memory.ts`：Working/Episodic/Semantic/Procedural + Project scope、provenance、版本历史/回滚、consolidation、过期清理、敏感内容拦截、per-scope 配额）、文件持久化适配（`main/ai/runtime/fileMemoryStore.ts`，原子写/损坏隔离/scope 校验）与轨迹→情景记忆/召回桥接（`shared/ai/runtime/memoryRecall.ts`）。实跑：memory 11 passed、memoryRecall 4 passed、fileMemoryStore 8 passed；shared runtime 7 files / 52 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
+
 ## OA-013 增量 · 2026-12-22
 
 [OA-013](status/OA-013.md)：新增 Experiment Tracker（`shared/ai/runtime/experimentTracker.ts`）——记录原始/修改版本、原因、配置、基线/候选报告、对比、成本、审批、晋级与回滚；门禁失败的候选禁止晋级；支持版本化 JSON 往返；`experimentTracker.test.ts` 6 passed，shared runtime 5 files / 37 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
