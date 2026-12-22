@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-014 增量 · 2026-12-22
+
+[OA-014](status/OA-014.md)：新增技能版本化（`shared/ai/runtime/skillVersioning.ts`）——SKILL.md 解析、统一注册与 append-only 版本历史、来源/权限元数据与统一风险评估（禁用权限类别拒绝）、依赖解析、实验门禁晋级（仅 evaluated/promoted 可更新）、回滚（追加新版本）、Hermes 导入默认只读、procedural 记忆映射、版本化状态导出/加载。实跑：`skillVersioning.test.ts` 15 passed；shared runtime+core 10 files / 85 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
+
 ## OA-009 增量 · 2026-12-22
 
 [OA-009](status/OA-009.md)：新增混合记忆检索与来源追踪（`shared/ai/runtime/memoryRetrieval.ts`）——关键词 + 语义（可注入 embedder，内置确定性哈希词袋嵌入）加权召回、provenance 过滤（origin/sourceId/置信度/记录时间窗）、命中原因与来源链追踪、删除记录/scope 后不再召回且不误伤其他项目、嵌入缓存按 revision 失效。实跑：`memoryRetrieval.test.ts` 13 passed；shared runtime 8 files / 65 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。
