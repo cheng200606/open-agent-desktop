@@ -54,8 +54,8 @@
 | 项 | 历史记录 | 证据 |
 |---|---|---|
 | v0.2 增量聚焦套件 | 398 项聚焦测试（含 WSL 条件） | `handoff/PROGRESS-v0.2.md` |
-| 真实 WSL/Hermes 集成 | 4 项通过（WorkBuddy），真实进程控制 2 项通过 | `handoff/PROGRESS-v0.2.md`、`handoff/evidence/T15-A06-process.json` |
-| 真实 Electron + WorkBuddy 连续三轮 | 1 passed（1.2m） | `handoff/status/T15.md`、`handoff/evidence/T15-workbuddy-*.png` |
+| 真实 WSL/Hermes 集成 | 4 项通过（WorkBuddy 网关模型），真实进程控制 2 项通过 | `handoff/PROGRESS-v0.2.md`、`handoff/evidence/T15-A06-process.json` |
+| 真实 Electron + WorkBuddy 网关模型连续三轮 | 1 passed（1.2m） | `handoff/status/T15.md`、`handoff/evidence/T15-workbuddy-*.png` |
 | 真实重启重批 | 1 passed（51.1s / 1.2m 等不同记录） | `handoff/status/T25.md`、`handoff/evidence/T25-wb-restart-*.png` |
 | 真实提交点崩溃恢复 | 9 项 Electron 场景（2.9 分钟） | `handoff/evidence/T15-A07-*-post-crash.json`、`T25-review.png` |
 | 插件桥压力 | 13 项通过，6 并发 × 1000 轮，115.49s | `handoff/PROGRESS-v0.2.md`、`.m0/bridge-soak2.log` |

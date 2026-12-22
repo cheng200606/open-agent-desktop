@@ -1,6 +1,6 @@
 # M1 运行时实测与选型
 
-**M2 首选 Hermes Agent + WorkBuddy 的 deepseek-v4.1-flash，保留 DeepSeek Harness 作为第二适配器。** 继续用 Cherry 的 ACP 层隔离运行时。任务状态、审批和验收归桌面宿主。暂不开放真实项目无人审批写入。
+**M2 首选执行器为 Hermes Agent，模型测试通过 WorkBuddy 网关的 `deepseek-v4.1-flash`（仅作 OpenAI 兼容模型调用，不是 WorkBuddy Agent），保留 DeepSeek Harness 作为第二适配器。** 继续用 Cherry 的 ACP 层隔离运行时。任务状态、审批和验收归桌面宿主。暂不开放真实项目无人审批写入。
 
 ## 实测
 
@@ -8,7 +8,7 @@
 
 | 服务 | Hermes | DeepSeek Harness |
 |---|---|---|
-| WorkBuddy / deepseek-v4.1-flash | 严格通过 3/3 | 握手和建会成功，首次推理收到 HTTP 400、11128，调用渠道未获批准。无有效模型样本 |
+| WorkBuddy 网关 / deepseek-v4.1-flash（模型测试） | 严格通过 3/3 | 握手和建会成功，首次推理收到 HTTP 400、11128，调用渠道未获批准。无有效模型样本 |
 | Qwen2.5 7B，24,576 窗口 | 三次均因最低 64,000 要求未进入推理 | 严格通过 2/3，三轮待办和来源都正确，一轮多保留复选框 |
 | Qwen2.5 7B，65,536 YaRN 窗口 | 三轮都写出报告，0/3 严格通过。均将第二项来源错写为 b.md | 三轮都写出报告，0/3 严格通过。两轮丢失全部来源，一轮来源正确，三轮都保留复选框 |
 

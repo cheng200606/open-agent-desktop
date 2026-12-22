@@ -27,17 +27,17 @@
 
 **2026-12-20 状态更新**：T00–T10 已完成/复核（T10 完成正式 Electron 集成与真实窗口回放冒烟，见 `handoff/status/T10.md`）；T11 完成证据汇总、独立复算、文档与放行决定（见 `handoff/status/T11.md`）。
 
-**2026-12-21 状态更新（DECISIONS.md 排期）**：T12（配置向导/检测/测试连接/一键安装入口）、T13（WSL+bwrap 探针、孤儿进程树与目录清理实测）、T14（真实 Electron + 真实 Hermes 本地网关拒绝/批准/校验/历史、重启换新批准并提示、开关关闭只读历史）已完成，见 `handoff/status/T12.md`、`T13.md`、`T14.md`。T15 已获用户授权并完成 WorkBuddy 真实 GUI 连续三轮与真实重启重批，见 `handoff/status/T15.md`。
+**2026-12-21 状态更新（DECISIONS.md 排期）**：T12（配置向导/检测/测试连接/一键安装入口）、T13（WSL+bwrap 探针、孤儿进程树与目录清理实测）、T14（真实 Electron + 真实 Hermes 本地网关拒绝/批准/校验/历史、重启换新批准并提示、开关关闭只读历史）已完成，见 `handoff/status/T12.md`、`T13.md`、`T14.md`。T15 已获用户授权并完成 WorkBuddy 网关模型真实 GUI 连续三轮与真实重启重批，见 `handoff/status/T15.md`。
 
-**2026-12-21 P1 状态更新与内部 v0.1**：T16 已完成（插件契约、JS Worker / CLI JSON-RPC 双轨、默认关闭、崩溃隔离、示例与单测）；T17 完成既定核心范围（工作流 `task.completed`、UI 沙箱 bridge、主题叠加层、侧边栏动态入口，以及显式只读任务工具的每任务 MCP 桥；真实 JS 插件已经 WSL/Hermes + WorkBuddy 调用验收）；T18 已完成（插件管理页、本地安装/卸载、启停、日志、真实 Electron E2E 与截图）；T21 部分完成（共 5 个主题样例，含液态玻璃、柔光粒子、复古颗粒、科幻光标，真实 E2E 验证 aurora 与 scifi-cursor，未逐个人工走查/性能基线）；T22 完成（任务工作台产品路径只用 Hermes，DSH 仅保留代码参考）。T19/T20 的会话内任务入口、右侧审阅区和 OpenAgent 启动页标题已实现，完整品牌视觉、图标、token/组件记录和多主题/窄窗/性能走查未完成。内部 v0.1 交付说明见 `handoff/RELEASE-v0.1.md`。
+**2026-12-21 P1 状态更新与内部 v0.1**：T16 已完成（插件契约、JS Worker / CLI JSON-RPC 双轨、默认关闭、崩溃隔离、示例与单测）；T17 完成既定核心范围（工作流 `task.completed`、UI 沙箱 bridge、主题叠加层、侧边栏动态入口，以及显式只读任务工具的每任务 MCP 桥；真实 JS 插件已经 WSL/Hermes + WorkBuddy 网关模型调用验收）；T18 已完成（插件管理页、本地安装/卸载、启停、日志、真实 Electron E2E 与截图）；T21 部分完成（共 5 个主题样例，含液态玻璃、柔光粒子、复古颗粒、科幻光标，真实 E2E 验证 aurora 与 scifi-cursor，未逐个人工走查/性能基线）；T22 完成（任务工作台产品路径只用 Hermes，DSH 仅保留代码参考）。T19/T20 的会话内任务入口、右侧审阅区和 OpenAgent 启动页标题已实现，完整品牌视觉、图标、token/组件记录和多主题/窄窗/性能走查未完成。内部 v0.1 交付说明见 `handoff/RELEASE-v0.1.md`。
 
 **2026-12-21 增量复核**：A09 已由真实 stdio + 真实 Electron 桌面聊天工具链验收通过，不再列为“未注册 stdio server”；脚本化模型只负责请求工具，实际调用由应用对真实子进程执行。本轮另修复任务流重复 React key、乱序事件提示语义和 Windows 暂存清理 EPERM 对已提交结果的误报，详见 `handoff/status/T14b.md`。
 
 **2026-12-21 最终打磨**：修复 no-op/重复事件导致轮询永久停止，补齐混合乱序、重复事件、React `act(...)`、短哈希可访问性及持久 EPERM 回归；真实纠正路径遵循 Hermes「既有文件先完整读取、再整文件覆盖」约束。组件目录按现行规范迁移为 `src/renderer/components/taskWorkbench`，页面统一走 barrel。全量 lint 0 errors / 0 warnings，三组 typecheck、最终构建、主进程 118 项、共享 9 项、渲染 93 项及确定性 Electron 回放均通过；最终构建真实 Hermes 双轮（2.1m）与真实重启重批（1.2m）再次通过。剩余边界仍是 A06/A07 进程级注入余项、插件桥长时并发与完整 GUI 停用专项，以及 T19–T21 完整视觉/性能走查，不因本轮回归而扩张为已完成。
 
-**2026-12-21 T15/T17 收尾**：真实 JS 插件经 Windows 宿主、WSL stdio MCP shim、Hermes ACP 和 WorkBuddy 完成真实发现与调用；主进程聚焦 40 项、真实 WSL 隔离 5 项、完整真实手工验收 4 项通过。真实 Electron + WorkBuddy 连续三轮（严格证据模式 1.2m）与真实重启重批（51.1s）通过，独立截图不再覆盖本地证据。测试新增可选第三轮、证据前缀与严格截图模式；文档以 T15/T17 状态页为准。
+**2026-12-21 T15/T17 收尾**：真实 JS 插件经 Windows 宿主、WSL stdio MCP shim、Hermes ACP 和 WorkBuddy 网关模型完成真实发现与调用；主进程聚焦 40 项、真实 WSL 隔离 5 项、完整真实手工验收 4 项通过。真实 Electron + WorkBuddy 网关模型连续三轮（严格证据模式 1.2m）与真实重启重批（51.1s）通过，独立截图不再覆盖本地证据。测试新增可选第三轮、证据前缀与严格截图模式；文档以 T15/T17 状态页为准。
 
-**2026-12-21 A06 完成**：真实 WorkBuddy + WSL/Hermes 下，建会中、工具执行中、待审批停止均为 `cancelled` 且无残留进程、提交或迟到事件；真实强杀 3 个受控进程后为 `failed/process_exited`，输入不变。2 passed / 55.13s，证据为 `handoff/evidence/T15-A06-process.json`。A07 提交中崩溃恢复及 T19–T21 视觉/性能矩阵继续保留为未完成项。
+**2026-12-21 A06 完成**：真实 WorkBuddy 网关模型 + WSL/Hermes 下，建会中、工具执行中、待审批停止均为 `cancelled` 且无残留进程、提交或迟到事件；真实强杀 3 个受控进程后为 `failed/process_exited`，输入不变。2 passed / 55.13s，证据为 `handoff/evidence/T15-A06-process.json`。A07 提交中崩溃恢复及 T19–T21 视觉/性能矩阵继续保留为未完成项。
 
 ## 后续储备（M2 验收后再领）
 
@@ -55,7 +55,7 @@
 
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。
 
-**2026-12-21 Phase 2 T33**：Agent Task 恢复 IPC/UI（`agent_task.*` + `AgentTaskRecoveryPanel`）与真实 WSL Hermes 闭环已验证（`agentRuntimeHermes.manual.test.ts` 1 passed，WorkBuddy 合成输入）；Windows 符号链接/路径测试失败已修复或隔离（[T33](status/T33.md)）。下一轮优先：真实模型 Planner/检查点续跑、Phase 3 工作台 UI 整合、Phase 4 Memory/Skills。
+**2026-12-21 Phase 2 T33**：Agent Task 恢复 IPC/UI（`agent_task.*` + `AgentTaskRecoveryPanel`）与真实 WSL Hermes 闭环已验证（`agentRuntimeHermes.manual.test.ts` 1 passed，WorkBuddy 网关模型合成输入）；Windows 符号链接/路径测试失败已修复或隔离（[T33](status/T33.md)）。下一轮优先：真实模型 Planner/检查点续跑、Phase 3 工作台 UI 整合、Phase 4 Memory/Skills。
 
 **2026-12-22 Roadmap V2 战略升级**：长期路线升级为 Self-improving Autonomous Agent System（[docs/ROADMAP-v2.md](../docs/ROADMAP-v2.md)），首批任务编号 OA-001…OA-015（拟建 GitHub Issues），与 T00–T38 的对应与当前落点见 V2 §9–§10。桌面技术栈保持 Electron + TypeScript；OA-015 不得先于 OA-011–OA-014 开发。详见 [docs/OpenAgent-开发交接.md](../docs/OpenAgent-开发交接.md) 与 V2 文档。
 

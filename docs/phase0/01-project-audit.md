@@ -50,7 +50,7 @@
 | 文档 | 作用 | 现场观察 |
 |---|---|---|
 | `README.md` | 项目入口、M0/M1/M2 实测与当前状态 | 已更新到 2026-12-21 内部 v0.1，链接到 handoff 与 `m1/` |
-| `AGENTS.md` | 仓库执行约束、目录边界、硬约束与禁止事项 | 内容较新，包含插件桥、Hermes 唯一路径、WorkBuddy 授权 |
+| `AGENTS.md` | 仓库执行约束、目录边界、硬约束与禁止事项 | 内容较新，包含插件桥、Hermes 唯一路径、WorkBuddy 网关模型授权 |
 | `handoff/START.md` | 新会话交接入口 | 要求先读 `PROGRESS-v0.2.md`、`DECISIONS.md`、`ACCEPTANCE.md`、`INDEPENDENCE.md` |
 | `handoff/DECISIONS.md` | 2026-12-21 产品共识与 T12–T28 排期 | 声明效力高于旧规划；锁定 Hermes 唯一主运行时、DSH 仅参考 |
 | `handoff/DESIGN.md` | v0.1 产品承诺与技术取舍 | 早期 M2 设计口径，与 DECISIONS 有小幅时间差 |
@@ -93,7 +93,7 @@
 
 - JS Worker 与 CLI JSON-RPC 双轨加载、崩溃隔离、默认关闭开发者模式、启停/日志/卸载。
 - UI 插件沙箱 iframe + 受限 bridge；主题叠加层（5 个主题样例）；动态侧边栏入口；`task.completed` 工作流触发。
-- 每任务只读 MCP 桥：只暴露 `taskCallable: true && readOnly: true` 的已启用工具，实时核对撤销，无合格工具不启动；真实 JS 插件已通过 WSL/Hermes + WorkBuddy 调用验收（历史状态页记录）。
+- 每任务只读 MCP 桥：只暴露 `taskCallable: true && readOnly: true` 的已启用工具，实时核对撤销，无合格工具不启动；真实 JS 插件已通过 WSL/Hermes + WorkBuddy 网关模型调用验收（历史状态页记录）。
 - 注意：这是 OpenAgent 自己的插件层，与 Cherry 上游 `PluginManagerService`/`plugin-sdk` 是两套并行机制，尚未统一。
 
 ### 3.3 Cherry Studio 基线已经存在的基础设施（不宜重复造轮子）

@@ -4,7 +4,7 @@ Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看
 
 **接手先读**：[handoff/START.md](handoff/START.md) → [handoff/PROGRESS-v0.2.md](handoff/PROGRESS-v0.2.md) → [handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md) → [handoff/INDEPENDENCE.md](handoff/INDEPENDENCE.md)；长期路线图见 [docs/ROADMAP-v2.md](docs/ROADMAP-v2.md)（当前战略：Self-improving Autonomous Agent System，任务编号 OA-001…OA-015）与 [docs/ROADMAP.md](docs/ROADMAP.md)（V1.0 历史与 Phase 0–8 工程基础），Phase 0 审计见 [docs/phase0/01-project-audit.md](docs/phase0/01-project-audit.md)。产品代码改动前必读 [desktop/CLAUDE.md](desktop/CLAUDE.md)（`desktop/AGENTS.md` 只是指向它的单行文件；若存在 `desktop/CLAUDE.local.md` 优先）。
 
-当前进度（2026-12-22，T38）：真实 Hermes 文件任务、写入审批、独立校验、历史回看、重启重批、本地插件与只读 MCP 桥已形成内部 v0.1；Phase 0–2 推进到统一 Core/插件门面、通用 Agent Task 状态机与持久化恢复、只读并行子智能体、离线备份、Core 工具权限闸门。本地 Qwen 与已获用户授权的 WorkBuddy `deepseek-v4.1-flash` 均有真实闭环证据。仍限隔离测试目录，未正式发布；严格独立运行检查退出 2（仍依赖外置 WSL Hermes）。详见 [handoff/PROGRESS-v0.2.md](handoff/PROGRESS-v0.2.md)、[handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md)、[handoff/RELEASE-v0.1.md](handoff/RELEASE-v0.1.md)。
+当前进度（2026-12-22，T38）：真实 Hermes 文件任务、写入审批、独立校验、历史回看、重启重批、本地插件与只读 MCP 桥已形成内部 v0.1；Phase 0–2 推进到统一 Core/插件门面、通用 Agent Task 状态机与持久化恢复、只读并行子智能体、离线备份、Core 工具权限闸门。本地 Qwen 与已获用户授权的 WorkBuddy 网关模型 `deepseek-v4.1-flash`（仅作 OpenAI 兼容模型测试）均有真实闭环证据。仍限隔离测试目录，未正式发布；严格独立运行检查退出 2（仍依赖外置 WSL Hermes）。详见 [handoff/PROGRESS-v0.2.md](handoff/PROGRESS-v0.2.md)、[handoff/ACCEPTANCE.md](handoff/ACCEPTANCE.md)、[handoff/RELEASE-v0.1.md](handoff/RELEASE-v0.1.md)。
 
 ## 目录与边界
 
@@ -26,7 +26,7 @@ Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看
 - `Start-M0.ps1` 复用 `.m0` 中已安装的运行时，不重新下载或重编译 Electron。**修改了 `desktop/packages/agent-runtime*` 源码后，启动前必须在已加载环境的 `desktop/` 下执行 `pnpm run build:agent-runtimes`**；`m1/run.mjs` 也是直接导入这些包的 `dist/*.mjs`。
 - M1 复测（会把合成任务发到外部网关，先确认）：`./Test-M1.ps1 -Runtime hermes -Provider workbuddy -Case task`；本地对照先在另一终端跑 `./m1/Start-Qwen64.ps1`，再用 `-Provider qwen`；四类用例 `task|deny|cancel|crash`；`node m1/verify.mjs` 校验；结束后 `./m1/close-idle.ps1` 清理残留网关进程。
 - `desktop/` 内常规检查：`pnpm check --plan` 查看受影响检查；`pnpm test:main <file>` / `pnpm test:renderer <file>` / `pnpm test:shared <file>` 或 `pnpm exec vitest run <file>` 做聚焦测试；`pnpm lint`（`oxlint --deny-warnings` + 文件名大小写碰撞检查）；`pnpm typecheck:node`、`pnpm typecheck:web`；`pnpm exec oxfmt --write <files>`；全量构建 `pnpm run build`。文档改动用 `pnpm docs:check`。其余约定以 `desktop/CLAUDE.md` 为准。
-- 真实环境门控测试默认跳过，仅在明确授权且使用合成数据时启用：`RUN_WSL_SANDBOX_TESTS=1`、`RUN_WSL_HERMES_E2E=1`、`RUN_WSL_HERMES_RESTART_E2E=1`、`WSL_E2E_THREE_ROUNDS=1`、`WSL_E2E_REVOKE_PLUGIN=1`、`RUN_TASK_COMMIT_CRASH_E2E=1`、`RUN_TASK_VISUAL_E2E=1`；用 `WSL_E2E_EVIDENCE_PREFIX` 区分证据。外部网关（WorkBuddy `http://127.0.0.1:8787/v1`、本地 Qwen `http://127.0.0.1:18541/v1`）仅在授权时访问。
+- 真实环境门控测试默认跳过，仅在明确授权且使用合成数据时启用：`RUN_WSL_SANDBOX_TESTS=1`、`RUN_WSL_HERMES_E2E=1`、`RUN_WSL_HERMES_RESTART_E2E=1`、`WSL_E2E_THREE_ROUNDS=1`、`WSL_E2E_REVOKE_PLUGIN=1`、`RUN_TASK_COMMIT_CRASH_E2E=1`、`RUN_TASK_VISUAL_E2E=1`；用 `WSL_E2E_EVIDENCE_PREFIX` 区分证据。外部网关（WorkBuddy 网关 `http://127.0.0.1:8787/v1`，仅作 OpenAI 兼容模型测试，不是 WorkBuddy Agent；本地 Qwen `http://127.0.0.1:18541/v1`）仅在授权时访问。
 - 本机绝对路径是环境的一部分（Git Bash 在 `D:/ProfessionalSoftware/Git/Git/bin/bash.exe`，Qwen 权重与 llama.cpp 在 `D:/ProfessionalSoftware/Ollama/`），不要硬编到产品代码里。
 
 ## 架构与验收硬约束
@@ -37,7 +37,7 @@ Windows 优先的个人桌面 Agent：用户选定工作目录并提任务，看
 - 任务插件桥只公开同时声明 `taskCallable: true` 和 `readOnly: true` 的已启用工具；无合格工具不启动桥，调用时重新核对实时允许列表。`readOnly` 是开发者契约而非插件安全沙箱，不得因此放宽文件隔离、写入审批或独立校验。WSL Hermes 的 MCP SDK 缺失必须显式报错。
 - 第一版只做文件任务与历史回看；全桌面控制、多 Agent、插件市场、知识库同步不作为首版依赖。
 - 运行注册表在 `desktop/src/main/ai/runtime/registry.ts`，Hermes 适配器在 `desktop/packages/agent-runtime-hermes-acp/src/adapter.ts`，DSH 适配器在 `desktop/packages/agent-runtime-deepseek-harness-acp/src/adapter.ts`。核对现有事件与持久化字段，只补缺失部分。
-- 当前任务工作台产品路径只走 Hermes（WSL + bwrap 边界探针通过后开放真实目录），DSH 仅保留代码参考。WorkBuddy `deepseek-v4.1-flash` 已获用户授权并通过真实连续任务与重启验收；本地 Qwen 仍可用于对照。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
+- 当前任务工作台产品路径只走 Hermes（WSL + bwrap 边界探针通过后开放真实目录），DSH 仅保留代码参考。WorkBuddy 网关的 `deepseek-v4.1-flash` 仅作测试模型（不是 WorkBuddy Agent），已获用户授权并通过真实连续任务与重启验收；本地 Qwen 仍可用于对照。注意 Hermes 对审批的 cancelled 响应会等待 150 秒超时；DSH 在 `workspace-write` 下直接写入，`read-only` 下才申请授权。未验证完整 GUI 与真实工作区隔离前，仅限测试工作区使用。
 - Phase 0–2 新增边界：统一 Core 契约在 `desktop/src/shared/ai/core/` 与 `desktop/src/main/ai/core/`（`UnifiedPluginManager`、能力注册、事件总线、`OpenAgentToolDispatcher` 的 `authorize` 权限闸门）；通用 Agent Task 在 `desktop/src/shared/ai/runtime/agentTaskStore.ts` 与 `desktop/src/main/ai/runtime/`（`AgentRuntime`、`DesktopAgentTaskService`、`agentDataBackup.ts`、`subagentManager.ts`）。快照记录 1-based `eventSeq`，`commit` 先追加事件再写快照并镜像 `task.json.bak`；仅对账路径回退，轮询 `list()` 永不回退。备份与子智能体均为只读护栏，未接入产品流程前不得放宽审批或隔离。
 - 已有上游能力（Computer Use、Browser、MCP、知识库、部分 Memory/Skills、DI/事件）优先统一接口与收编，不要重复造轮子。
 - Roadmap V2（`docs/ROADMAP-v2.md`）的自我进化闭环必须是 `Observe → Diagnose → Hypothesize → Experiment → Evaluate → Promote/Reject → Rollback`：Agent 不能自评通过；Evaluator 不能被被评估 Agent 控制；所有改进要版本化、隔离实验、独立评估、可回滚，并按 L0–L3 权限分级审批。OA-015 Self-Improvement MVP 不得先于 OA-011–OA-014 开发；先做 Harness/Skill 演化，模型微调属长期阶段。

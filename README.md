@@ -72,17 +72,17 @@ pwsh -NoProfile -File .\Start-M0.ps1
 
 ## M1 实测与选型
 
-[实测报告](m1/REPORT.md) · [复测说明](m1/README.md) · [逐轮结果](m1/results.json)。M2 首选 Hermes + WorkBuddy，保留 DSH 适配器作为代码参考。M1 的 ACP 层结论已在后续正式桌面、审批与隔离工作区中继续验收，当前状态见下文与 `handoff/ACCEPTANCE.md`。
+[实测报告](m1/REPORT.md) · [复测说明](m1/README.md) · [逐轮结果](m1/results.json)。M2 首选执行器为 **Hermes**，测试模型使用 **WorkBuddy 网关中的 `deepseek-v4.1-flash`**（仅作 OpenAI 兼容模型测试，不是 WorkBuddy Agent）；保留 DSH 适配器作为代码参考。M1 的 ACP 层结论已在后续正式桌面、审批与隔离工作区中继续验收，当前状态见下文与 `handoff/ACCEPTANCE.md`。
 
 ## M2 实测与当前状态（2026-12-21）
 
-**结论：真实 Hermes 文件任务、写入审批、独立校验、历史回看、重启重批、本地插件管理及显式只读任务插件桥已形成更新的内部 v0.1；本地 Qwen 与已获授权的 WorkBuddy 云端模型均有真实验收。尚未正式发布，也不宣称全部规划完成。**
+**结论：真实 Hermes 文件任务、写入审批、独立校验、历史回看、重启重批、本地插件管理及显式只读任务插件桥已形成更新的内部 v0.1；本地 Qwen 与已获授权的 WorkBuddy 网关模型（`deepseek-v4.1-flash`，仅作测试模型）均有真实验收。尚未正式发布，也不宣称全部规划完成。**
 
 - **配置与隔离**：Hermes 检测、连接测试、保存/重新检测和安装入口已落地；真实目录只在 WSL + bwrap 边界探针全部通过后开放。孤儿进程树与陈旧目录清理有真实测试。见 `handoff/status/T12.md`、`T13.md`。
-- **真实文件闭环**：本地 Qwen 的拒绝、批准、校验、历史、重启重批与开关只读通过；WorkBuddy `deepseek-v4.1-flash` 的真实 Electron 连续三轮（拒绝、批准、已有报告再批准）及真实重启重批通过。报告与黄金内容一致、输入不变，证据见 `handoff/status/T14.md`、`T15.md` 和 `handoff/evidence/T15-workbuddy-*.png`。
-- **本地插件系统**：支持 JS Worker / CLI JSON-RPC、沙箱 UI iframe、主题叠加层、动态侧边栏和 `task.completed` 工作流；开发者模式默认关闭。T17 新增每任务只读 MCP 桥，只有 `taskCallable + readOnly` 的已启用工具才会暴露，调用时实时核对撤销状态；真实 JS 插件已经 WSL/Hermes + WorkBuddy 实际调用。见 `handoff/status/T16.md`–`T18.md`。
+- **真实文件闭环**：本地 Qwen 的拒绝、批准、校验、历史、重启重批与开关只读通过；WorkBuddy 网关 `deepseek-v4.1-flash` 的真实 Electron 连续三轮（拒绝、批准、已有报告再批准）及真实重启重批通过。报告与黄金内容一致、输入不变，证据见 `handoff/status/T14.md`、`T15.md` 和 `handoff/evidence/T15-workbuddy-*.png`。
+- **本地插件系统**：支持 JS Worker / CLI JSON-RPC、沙箱 UI iframe、主题叠加层、动态侧边栏和 `task.completed` 工作流；开发者模式默认关闭。T17 新增每任务只读 MCP 桥，只有 `taskCallable + readOnly` 的已启用工具才会暴露，调用时实时核对撤销状态；真实 JS 插件已经 WSL/Hermes + WorkBuddy 网关模型实际发现并调用。见 `handoff/status/T16.md`–`T18.md`。
 - **界面与主题**：会话内文件任务入口、执行时间线、来源哈希、统一 diff、右侧审阅区、窄容器回流、历史搜索及 OpenAgent 展示名已实现；另有 5 个可选主题样例。DSH 不进入当前任务产品路径，仅保留代码参考。见 `handoff/status/T19.md`–`T22.md`。
-- **本轮真实验证**：A06 真实停止/强杀矩阵 2 passed（55.13s），三种停止均无残留或意外提交，强杀后分类为 `process_exited`；T17 主进程聚焦回归 40 passed，真实 WSL 隔离 5 passed，真实 Hermes/JS 插件/WorkBuddy 4 passed（39.60s）；WorkBuddy 真实 GUI 三轮 1 passed（1.2m，严格证据模式），真实重启 1 passed（51.1s）。全量 `pnpm lint` 0 errors / 0 warnings，三组 typecheck、`electron-vite build` 与 `docs:check` 均通过；完整命令与未测范围见 `handoff/ACCEPTANCE.md`。
+- **本轮真实验证**：A06 真实停止/强杀矩阵 2 passed（55.13s），三种停止均无残留或意外提交，强杀后分类为 `process_exited`；T17 主进程聚焦回归 40 passed，真实 WSL 隔离 5 passed，真实 Hermes/JS 插件/WorkBuddy 网关模型 4 passed（39.60s）；WorkBuddy 网关模型真实 GUI 三轮 1 passed（1.2m，严格证据模式），真实重启 1 passed（51.1s）。全量 `pnpm lint` 0 errors / 0 warnings，三组 typecheck、`electron-vite build` 与 `docs:check` 均通过；完整命令与未测范围见 `handoff/ACCEPTANCE.md`。
 - **v0.1 后续增量**：[九阶段进度与证据](handoff/PROGRESS-v0.2.md)记录真实崩溃恢复、插件停用、主题采样、加密项目记忆、可选报告模板和中断输入核对。Windows 仍只用于隔离测试目录。桌面源码副本在不含参考仓库时已通过离线安装、构建与回放，[严格独立运行检查](handoff/INDEPENDENCE.md)仍未通过。
 - **仍待办**：通用记忆与 Skills、长任务续跑、并行协作、计算机操作、长时间运行与正式安装包验证。未运行全量上游单测，Windows 符号链接 EPERM 两项为既有边界。
 

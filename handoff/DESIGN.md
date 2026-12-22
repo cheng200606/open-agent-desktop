@@ -15,7 +15,7 @@ v0.1 不含插件市场、全桌面自主控制、多人同步和安装包发布
 
 ## 技术取舍
 
-保持 Cherry Electron + TypeScript 和现有 ACP。默认候选 Hermes + WorkBuddy deepseek-v4.1-flash，DSH 作为备选。WorkBuddy 127.0.0.1:8787 是本机转发入口，数据会发往外部。选择模型时显示数据去向，禁止自动切换供应商。Hermes 在 M1 指定网关 3/3 正确，建会中位数 49.54 秒，建会后中位数 13.13 秒。DSH 遇到上游 11128，建会成功不代表推理可用。Hermes 最低窗口 64000，本机 Qwen 24576 下 DSH 严格通过 2/3。扩至 65536 后两者均 0/3，Hermes 错标来源，DSH 漏来源或多复选框。重复小样本不能证明通用优势。
+保持 Cherry Electron + TypeScript 和现有 ACP。默认执行器候选 Hermes，模型测试使用 WorkBuddy 网关的 `deepseek-v4.1-flash`（仅作 OpenAI 兼容模型调用，不是 WorkBuddy Agent），DSH 作为备选。WorkBuddy 127.0.0.1:8787 只是本机的 OpenAI 兼容模型网关，数据会发往外部。选择模型时显示数据去向，禁止自动切换供应商。Hermes 在 M1 指定网关 3/3 正确，建会中位数 49.54 秒，建会后中位数 13.13 秒。DSH 遇到上游 11128，建会成功不代表推理可用。Hermes 最低窗口 64000，本机 Qwen 24576 下 DSH 严格通过 2/3。扩至 65536 后两者均 0/3，Hermes 错标来源，DSH 漏来源或多复选框。重复小样本不能证明通用优势。
 
 ### 代码地图（相对 desktop）
 
