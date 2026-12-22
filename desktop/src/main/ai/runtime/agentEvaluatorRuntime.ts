@@ -1,13 +1,19 @@
 /**
- * Runs the AgentRuntime against the fixed evaluator suite.
+ * Runs the AgentRuntime against the fixed evaluator suite and evaluates archived
+ * generic Agent Tasks from their persisted traces.
  * Used to compare runtime behaviour across changes without external services.
  */
 import {
   AgentEvaluator,
   DEFAULT_AGENT_EVAL_SUITE,
+  evaluateCaseResult,
+  hashEvaluationSuite,
+  summarizeEvaluation,
   type AgentEvaluationReport,
   type EvaluationTaskCase
 } from '@shared/ai/runtime/agentEvaluator'
+import type { AgentTaskEvent, AgentTaskRecord } from '@shared/ai/runtime/agentTask'
+import { evaluateTrajectory, trajectoryToEvaluatedRun } from '@shared/ai/runtime/trajectoryEvaluator'
 
 import { AgentRuntime, createStaticPlanner } from './agentRuntime'
 
@@ -16,6 +22,51 @@ export interface DefaultAgentEvaluationOptions {
   readonly label?: string
   /** Injectable clock for deterministic report timestamps. */
   readonly now?: () => string
+}
+
+export interface PersistedTaskEvaluationInput {
+  readonly task: AgentTaskRecord
+  readonly events: readonly AgentTaskEvent[]
+}
+
+export interface PersistedTaskEvaluationOptions {
+  readonly label?: string
+  readonly now?: () => string
+}
+
+/**
+ * Evaluates archived generic Agent Tasks from their persisted trace instead of
+ * caller-reported metrics. Each task is scored against itself: a `COMPLETED`
+ * task is expected to succeed; a `FAILED`/`CANCELLED` task is expected not to.
+ */
+export function evaluatePersistedTasks(
+  tasks: readonly PersistedTaskEvaluationInput[],
+  options: PersistedTaskEvaluationOptions = {}
+): AgentEvaluationReport {
+  const summaries = tasks.map(({ task, events }) => evaluateTrajectory(task, events))
+  const suite: EvaluationTaskCase[] = summaries.map((summary) => ({
+    id: summary.taskId,
+    goal: summary.goal,
+    expectedSteps: summary.expectedSteps,
+    simulate: summary.succeeded ? 'success' : 'fail'
+  }))
+  const cases = suite.map((testCase, index) => {
+    const summary = summaries[index]
+    const base = trajectoryToEvaluatedRun(summary)
+    const run = { ...base, completedSteps: summary.completedSteps + summary.skippedSteps }
+    const result = evaluateCaseResult(testCase, run)
+    return {
+      ...result,
+      planningQuality: summary.planningQuality,
+      toolAccuracy: summary.toolSuccessRate
+    }
+  })
+  return {
+    ...summarizeEvaluation(cases),
+    suiteHash: hashEvaluationSuite(suite),
+    ...(options.label ? { label: options.label } : {}),
+    evaluatedAt: (options.now ?? (() => new Date().toISOString()))()
+  }
 }
 
 export async function runDefaultAgentEvaluation(
