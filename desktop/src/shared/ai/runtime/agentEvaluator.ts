@@ -149,6 +149,8 @@ export interface BenchmarkGateOptions {
   readonly maxCostIncreaseRatio?: number
   /** Allowed relative increase in latencyMs before it counts as a regression (default 0.25). */
   readonly maxLatencyIncreaseRatio?: number
+  /** Allowed absolute increase in averageAttempts before it counts as a regression (default 0). */
+  readonly maxAttemptIncrease?: number
 }
 
 export interface BenchmarkComparison {
@@ -176,6 +178,7 @@ export function compareEvaluationReports(
   const maxSuccessDrop = Math.max(0, options.maxSuccessRateDrop ?? 0)
   const maxCostRatio = Math.max(0, options.maxCostIncreaseRatio ?? 0.25)
   const maxLatencyRatio = Math.max(0, options.maxLatencyIncreaseRatio ?? 0.25)
+  const maxAttemptIncrease = Math.max(0, options.maxAttemptIncrease ?? 0)
 
   const compatible = !baseline.suiteHash || !candidate.suiteHash || baseline.suiteHash === candidate.suiteHash
   const compatibleReason = compatible
@@ -207,7 +210,7 @@ export function compareEvaluationReports(
   if (candidate.metrics.latencyMs > baseline.metrics.latencyMs * (1 + maxLatencyRatio) + 1e-9) {
     regressions.push(`latencyMs increased from ${baseline.metrics.latencyMs} to ${candidate.metrics.latencyMs}`)
   }
-  if (candidate.metrics.averageAttempts > baseline.metrics.averageAttempts + 1e-9) {
+  if (candidate.metrics.averageAttempts > baseline.metrics.averageAttempts + maxAttemptIncrease + 1e-9) {
     regressions.push(
       `averageAttempts increased from ${baseline.metrics.averageAttempts} to ${candidate.metrics.averageAttempts}`
     )

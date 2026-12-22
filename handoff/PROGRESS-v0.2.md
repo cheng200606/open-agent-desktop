@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## OA-015 Runner 接通 · 2026-12-22
+
+[OA-015](status/OA-015.md) 增量：[evidence/OA-015-node26-acceptance.md](evidence/OA-015-node26-acceptance.md)：新增 `main/ai/runtime/runtimeEvaluationRunner.ts`，将 `EvaluationRunner<HarnessCandidate>` 接入真实 `AgentRuntime` + `AgentEvaluator`（retryPolicy→maxAttempts、taskDecomposition→步骤数、toolSelection→toolName）；`evaluateCandidate` 支持 `baselineCandidate` 与 `gate` 透传；修复 `skillVersioning.rollback` 类型与未使用 `now`。Node v26.15.1（`.m0/node-v26.15.1-win-x64`）下实跑：`oa015-acceptance.ts` 8/8 通过（0.5→0.75 成功率提升、promote/rollback、skill gate/rollback）；oxlint 全量 0 errors / 1 既有 warning；typecheck node/web/e2e 均 exit 0；electron-vite build 成功（21.40s）；shared 11 files/94 passed、main 13 files/75 passed。日志 `.m0/logs/`（不提交）。未跑真实 Electron/WSL；默认 executor 为确定性模拟，未接真实模型。未提交、推送或发布。
+
 ## OA-015 增量 · 2026-12-22
 
 [OA-015](status/OA-015.md)：新增 Self-Improvement MVP（`shared/ai/runtime/selfImprovement.ts`）——Harness + Skill 优化闭环最小实现：Observe/Diagnose（复用 `analyzeFailures`）→ Hypothesize（dominant 失败类型→Harness/Skill 假设）→ Experiment/Evaluate（注入 `EvaluationRunner`，`ExperimentTracker` 记录 + OA-010 门禁）→ Promote/Reject（显式批准才应用，Skill 经 `SkillRegistry.promoteWithExperiment`）→ Rollback（技能回滚到基线/调用 rollback 钩子）；含实验预算与统计。实跑：`selfImprovement.test.ts` 9 passed；shared runtime+core 11 files / 94 passed；改动文件 oxlint 0/0、oxfmt 已格式化。未跑真实 Electron/WSL、全量 lint/typecheck 与 build。未提交、推送或发布。

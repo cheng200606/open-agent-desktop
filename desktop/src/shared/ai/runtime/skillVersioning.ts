@@ -531,7 +531,12 @@ export class SkillRegistry {
    * Rolls back to an earlier version by appending a new version with that
    * version's content/metadata/permissions (history is preserved for audit).
    */
-  rollback(id: string, version: number, provenance: Omit<SkillProvenance, 'createdAt'>, notes?: string): SkillRecord {
+  rollback(
+    id: string,
+    version: number,
+    provenance: Omit<SkillProvenance, 'createdAt'> & { readonly createdAt?: string },
+    notes?: string
+  ): SkillRecord {
     const record = this.require(id).record
     const target = record.versions.find((entry) => entry.version === version)
     if (!target) throw new SkillError('not_found', `Skill version not found: ${id}@${version}`)

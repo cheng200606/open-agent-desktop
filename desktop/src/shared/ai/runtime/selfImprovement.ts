@@ -203,16 +203,16 @@ export function hypothesizeImprovements(aggregate: FailureAggregate): Improvemen
 export class SelfImprovementEngine<T extends HarnessCandidate | SkillCandidate = HarnessCandidate> {
   private readonly tracker: ExperimentTracker
   private readonly skills: SkillRegistry | undefined
-  private readonly now: () => string
   private readonly maxExperiments: number
+  private readonly gate: BenchmarkGateOptions | undefined
   private readonly candidates = new Map<string, StoredCandidate<T>>()
   private spent = 0
 
   constructor(options: SelfImprovementEngineOptions) {
     this.tracker = options.tracker
     this.skills = options.skills
-    this.now = options.now ?? (() => new Date().toISOString())
     this.maxExperiments = Math.max(1, options.maxExperiments ?? 20)
+    this.gate = options.gate
   }
 
   /** Observe + Diagnose from persisted task traces. */
@@ -238,6 +238,8 @@ export class SelfImprovementEngine<T extends HarnessCandidate | SkillCandidate =
   async evaluateCandidate(input: {
     readonly hypothesis: ImprovementHypothesis
     readonly candidate: T
+    /** Explicit baseline variant; defaults to the candidate when omitted. */
+    readonly baselineCandidate?: T
     readonly runner: EvaluationRunner<T>
   }): Promise<HypothesisEvaluation<T>> {
     if (this.remainingBudget() <= 0) {
@@ -245,6 +247,7 @@ export class SelfImprovementEngine<T extends HarnessCandidate | SkillCandidate =
     }
     this.spent += 1
     const { hypothesis, candidate, runner } = input
+    const baselineVariant = input.baselineCandidate ?? candidate
     const baselineVersion = baselineVersionOf(candidate)
     const candidateVersion = candidateVersionOf(candidate)
     const experiment = this.tracker.create({
@@ -253,9 +256,13 @@ export class SelfImprovementEngine<T extends HarnessCandidate | SkillCandidate =
       versions: { originalVersion: baselineVersion, modifiedVersion: candidateVersion },
       config: { operator: hypothesis.operator, failureKind: hypothesis.failureKind }
     })
-    const baseline = await runner.run({ label: baselineVersion, variant: candidate })
+    const baseline = await runner.run({ label: baselineVersion, variant: baselineVariant })
     const candidateReport = await runner.run({ label: candidateVersion, variant: candidate })
-    const evaluated = this.tracker.evaluate(experiment.id, { baseline, candidate: candidateReport })
+    const evaluated = this.tracker.evaluate(experiment.id, {
+      baseline,
+      candidate: candidateReport,
+      ...(this.gate ? { gate: this.gate } : {})
+    })
     this.candidates.set(experiment.id, { experimentId: experiment.id, candidate, hypothesis })
     return {
       hypothesis,

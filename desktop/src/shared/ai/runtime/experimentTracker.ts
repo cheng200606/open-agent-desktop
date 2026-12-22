@@ -121,13 +121,18 @@ export class ExperimentTracker {
   /** Attaches evaluation reports and computes the promotion comparison. */
   evaluate(
     id: string,
-    input: { readonly baseline: AgentEvaluationReport; readonly candidate: AgentEvaluationReport }
+    input: {
+      readonly baseline: AgentEvaluationReport
+      readonly candidate: AgentEvaluationReport
+      /** Optional per-evaluation gate override (defaults to the tracker's gate). */
+      readonly gate?: BenchmarkGateOptions
+    }
   ): ExperimentRecord {
     const record = this.require(id)
     if (record.status !== 'draft' && record.status !== 'evaluated') {
       throw new Error(`Cannot evaluate experiment in state ${record.status}`)
     }
-    const comparison = compareEvaluationReports(input.baseline, input.candidate, this.gate)
+    const comparison = compareEvaluationReports(input.baseline, input.candidate, input.gate ?? this.gate)
     const updated: ExperimentRecord = {
       ...record,
       status: comparison.promoted ? 'evaluated' : 'rejected',
