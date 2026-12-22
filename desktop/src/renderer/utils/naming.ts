@@ -107,18 +107,21 @@ export const getLowerBaseModelName = (id: string, delimiter: string = '/'): stri
  * Resolve the best provider label available from an id alone.
  * Custom provider ids remain unchanged until provider metadata is available.
  */
-export function getProviderDisplayNameById(providerId: string): string {
+export function getProviderDisplayNameById(providerId: string, language?: string): string {
   const labelKey = getProviderLabelKey(providerId, '')
-  return labelKey ? i18n.t(labelKey) : providerId
+  if (!labelKey) return providerId
+  return language ? i18n.t(labelKey, { lng: language }) : i18n.t(labelKey)
 }
 
 /**
  * Resolve a provider's user-facing name from its runtime metadata.
  * System providers use their canonical label; custom providers keep their user-set name.
+ * Pass `language` explicitly when the caller caches the result so the language
+ * dependency is visible to React hooks (exhaustive-deps).
  */
-export function getProviderDisplayName(provider: Pick<Provider, 'id' | 'name'> | undefined): string {
+export function getProviderDisplayName(provider: Pick<Provider, 'id' | 'name'> | undefined, language?: string): string {
   if (!provider) return ''
-  return isSystemProviderId(provider.id) ? getProviderDisplayNameById(provider.id) : provider.name
+  return isSystemProviderId(provider.id) ? getProviderDisplayNameById(provider.id, language) : provider.name
 }
 
 // \uFE0F = VS16 (emoji-presentation selector); \u20E3 = combining enclosing keycap (1️⃣);

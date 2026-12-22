@@ -239,7 +239,7 @@ Task Completion · Long-horizon · Memory · Collaboration · Recovery · Self-i
 | Phase 3 Evaluation | V1 Phase 6 测试/质量门禁的一部分，新增独立里程碑 | 新增 Trajectory Evaluator/Benchmark Manager/Experiment Tracker/Regression Tester |
 | Phase 4 Self-Improvement | V1 未单列（新增 L5） | 新增等级 L1–L4 与 Observe→…→Rollback 闭环 |
 | Phase 5 Multi-Agent | V1 Phase 5 Computer Use 与多智能体 | 拆出多 Agent 为独立阶段，先 Supervisor/只读并行再写权限与 GUI |
-| Phase 6 Adaptive Optimization | V1 Phase 7 外部依赖清理与独立化的长期延伸 | 新增 Harness–Skill–Data–Model 自适应调度与模型演化 |
+| Phase 6 Adaptive Optimization | V1 Phase 7 外部依赖清理与独立化的长期延伸 | 2026-12-22 新增 `adaptiveScheduler.ts`（四算子选择/目标函数/预算与安全硬约束/Model opt-in），待接 SelfImprovementEngine 自动串联 |
 | Phase 7 Advanced Environment | V1 Phase 5 Computer Use/Browser 产品化 + Phase 8 发布打磨的长期扩展 | 覆盖 CAD/Simulation/Robotics 等更广环境 |
 | （贯穿）发布合规与独立部署 | V1 Phase 7–8 | 许可证、自包含执行器、安装包与 `INDEPENDENCE.md` 严格检查继续按 V1 执行，V2 不降低要求 |
 

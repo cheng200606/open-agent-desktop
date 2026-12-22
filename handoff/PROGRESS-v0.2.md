@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## Phase 6 自适应调度器 · 2026-12-22
+
+[evidence/OA-015-phase6-adaptive-scheduler.md](evidence/OA-015-phase6-adaptive-scheduler.md)：新增 `shared/ai/runtime/adaptiveScheduler.ts`（Harness/Skill/Data/Model 四算子选择、目标函数 `(E[ΔQ]−λR)/(C+ε)`、API/时间/显存/安全硬约束、Model 显式 opt-in、无可行算子返回 stop）；`adaptiveScheduler.test.ts` 14 passed。修复 `renderer/utils/naming.ts` 的 `getProviderDisplayName` 语言参数与 `AgentTaskModelFields.tsx` useMemo 依赖，全量 oxlint 恢复 0 errors / 0 warnings。Node 26.15.1 实跑：shared 12 files/108 passed；oxlint 全量 0/0；node/web/e2e typecheck 0；electron-vite build 成功（17.05s）。未跑真实 Electron E2E；调度器未接 IPC/UI 与 SelfImprovementEngine 的自动串联。未提交、推送或发布。
+
 ## Phase 5 子智能体接入 + 真实模型 Harness 闭环 · 2026-12-22
 
 [evidence/OA-015-phase5-subagent-model.md](evidence/OA-015-phase5-subagent-model.md)：新增 `main/ai/runtime/subagentTaskRuntime.ts` 与 `modelHarnessRunner.ts`。子智能体接入产品任务流程：`agentTaskService` 支持 `subagent` 后端（只读并行子任务 + 主任务验收，失败/超时子任务使主任务 FAILED 不局部验收）、IPC schema 与 `AgentTaskRecoveryPanel`（backend 选项+子任务条目输入，18 个 locale 新增键并通过 i18n-check）。真实模型 Harness 闭环：`createModelHarnessRunner` 接真实 `AgentRuntime`+`modelPlanner` 与授权 WorkBuddy 网关（`deepseek-v4.1-flash`，合成提示），`modelHarness.manual.test.ts` gated 验收 **1 passed (16.75s)**；假 transport 单测 2 passed。实跑：subagentTask 4 passed、panel 11 passed、main 6 files/47 passed、shared 11 files/94 passed；oxlint 0 errors/1 既有 warning；node/web/e2e typecheck 0 errors；electron-vite build 成功(20.54s)；i18n-check 通过(160334 条)。未跑真实 Electron 窗口 E2E。未提交、推送或发布。

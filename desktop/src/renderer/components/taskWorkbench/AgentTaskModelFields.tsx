@@ -27,7 +27,7 @@ export function useTaskModels(enabled: boolean) {
     const names = new Map(
       providers.providers
         .filter((provider) => provider.isEnabled && !isAgentOnlyProvider(provider))
-        .map((provider) => [provider.id, getProviderDisplayName(provider)])
+        .map((provider) => [provider.id, getProviderDisplayName(provider, i18n.language)])
     )
     for (const model of models.models) {
       const name = names.get(model.providerId)
