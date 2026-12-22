@@ -1,6 +1,6 @@
 # OpenAgent 开发交接
 
-**交接日期：2026-12-21｜状态：已核对开发规划，代码基线待补**
+**交接日期：2026-12-21（2026-12-22 补充：Phase 0 审计已完成，长期战略升级为 Roadmap V2）**[docs/ROADMAP-v2.md](ROADMAP-v2.md)（Self-improving Autonomous Agent System，OA-001…OA-015）；**历史工程路线**：[docs/ROADMAP.md](ROADMAP.md)（V1.0，Phase 0–8）。本文第 1 节“代码基线待补”已被 [handoff/PROGRESS-v0.2.md](../handoff/PROGRESS-v0.2.md)、[docs/phase0/01-project-audit.md](phase0/01-project-audit.md) 修正；基线现状见该两处。
 
 ## 1. 接手先看这里
 

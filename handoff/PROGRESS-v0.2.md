@@ -99,6 +99,10 @@ pnpm exec playwright test taskWorkbench.commitCrash taskWorkbench.visual plugins
 
 [恢复、取消与迁移演练](status/T34.md)补充 T33 的真实桌面验证。通用任务持久化后端、模型和网关摘要，按步骤检查点恢复并要求确认未知结果。176 项定向测试和 4 项 Electron 用例通过，含本机模拟网关真实进程重启。已有外部网关验收仅覆盖此前明确记录的流程。独立部署严格检查仍返回 2，后续见[独立化审计](INDEPENDENCE.md)。
 
+## Roadmap V2 · 2026-12-22
+
+长期战略升级为 Self-improving Autonomous Agent System，见 [docs/ROADMAP-v2.md](../docs/ROADMAP-v2.md)。首批任务 OA-001…OA-015 及与 T00–T38 的对应关系见 V2 §9–§10。本轮仅更新规划与文档，不改变既有代码与历史验收结论。
+
 ## T36–T38 · 2026-12-22
 
 [只读并行子智能体](status/T36-subagents.md)：新增 `shared/ai/runtime/subagent.ts` 与 `main/ai/runtime/subagentManager.ts`（有界并发、超时隔离、取消、只读风险护栏、确定性聚合摘要，未接入产品流程），15 项测试通过。

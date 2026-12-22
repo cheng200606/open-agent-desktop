@@ -148,3 +148,10 @@
 ## v0.1 后续开发进展
 
 [九阶段进度与证据](PROGRESS-v0.2.md)更新 A06/A07、T17、T19–T25、T28 的实测范围。原排期与版本说明保留作历史记录。
+
+## 2026-12-22：长期战略升级（Roadmap V2）
+
+- 长期愿景升级为 **Self-improving Autonomous Agent System**，详见 [docs/ROADMAP-v2.md](../docs/ROADMAP-v2.md)；本文已锁定决策（Hermes 唯一产品运行路径、DSH 仅代码参考、v0.1 不公开、许可证先审后迁等）继续有效。
+- 桌面技术栈确认维持 Electron + React + TypeScript（Cherry Studio 基线）；Tauri + React + Python/FastAPI 仅作为远期参考，不迁移、不重写。
+- 新任务编号采用 OA-001…OA-015（拟建 GitHub Issues），与 T00–T38 的对应关系见 V2 §9–§10；OA-015（Self-Improvement MVP）不得早于 OA-011–OA-014 开发。
+- 新增 L5 自我进化层与 L0–L3 权限分级；所有自我改进必须遵守独立评估、版本化、隔离实验、可回滚原则。

@@ -1,6 +1,6 @@
 # Open Agent Desktop
 
-**后续开发请先读 [Agent 交接入口](handoff/START.md)**，包含产品方案、任务依赖、代码归属和验收用例。长期总路线图见 [docs/ROADMAP.md](docs/ROADMAP.md)，Phase 0 现场审计见 [docs/phase0/01-project-audit.md](docs/phase0/01-project-audit.md)。
+**后续开发请先读 [Agent 交接入口](handoff/START.md)**，包含产品方案、任务依赖、代码归属和验收用例。当前长期战略见 [docs/ROADMAP-v2.md](docs/ROADMAP-v2.md)（Self-improving Autonomous Agent System，OA-001…OA-015），V1.0 工程路线见 [docs/ROADMAP.md](docs/ROADMAP.md)，Phase 0 现场审计见 [docs/phase0/01-project-audit.md](docs/phase0/01-project-audit.md)。
 
 Windows 优先的个人桌面 Agent。用户选定工作目录、提出任务，能看到执行进度、审批写入、随时停止，最终打开经过校验的成果。以 ChatGPT 桌面端的可见交互为体验参考，使用公开协议和可配置的模型服务。
 

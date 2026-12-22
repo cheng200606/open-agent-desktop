@@ -57,4 +57,6 @@
 
 **2026-12-21 Phase 2 T33**：Agent Task 恢复 IPC/UI（`agent_task.*` + `AgentTaskRecoveryPanel`）与真实 WSL Hermes 闭环已验证（`agentRuntimeHermes.manual.test.ts` 1 passed，WorkBuddy 合成输入）；Windows 符号链接/路径测试失败已修复或隔离（[T33](status/T33.md)）。下一轮优先：真实模型 Planner/检查点续跑、Phase 3 工作台 UI 整合、Phase 4 Memory/Skills。
 
+**2026-12-22 Roadmap V2 战略升级**：长期路线升级为 Self-improving Autonomous Agent System（[docs/ROADMAP-v2.md](../docs/ROADMAP-v2.md)），首批任务编号 OA-001…OA-015（拟建 GitHub Issues），与 T00–T38 的对应与当前落点见 V2 §9–§10。桌面技术栈保持 Electron + TypeScript；OA-015 不得先于 OA-011–OA-014 开发。详见 [docs/OpenAgent-开发交接.md](../docs/OpenAgent-开发交接.md) 与 V2 文档。
+
 **2026-12-22 Phase 2/5 增量 T36–T38**：只读并行子智能体管理器（[T36](status/T36-subagents.md)，15 passed）；`AgentTaskStore` 事件序号 `eventSeq` + `commit` + 重放修复 + `task.json.bak` 回退（8 项新测试，`agentRuntimePersistence` 11 项回归通过）；离线备份/校验/还原 `agentDataBackup.ts`（[T37](status/T37-backup.md)，12 passed）；Core 工具派发统一权限闸门与 `setCoreToolApprovalHandler`（[T38](status/T38-tool-permission.md)，21 passed）。合并回归 19 files / 127 passed，改动文件 oxlint 0/0，三组 typecheck 中 node/web 通过。仍未完成：P0 独立部署（WSL 硬编码路径，严格独立检查退出 2）、统一权限/模型配置的 UI 入口与旧任务元数据迁移、P1 界面语言统一、插件桥长时压力与完整视觉/性能走查、备份/还原与子智能体的产品接入。未提交、推送或发布。

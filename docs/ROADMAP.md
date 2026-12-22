@@ -1,5 +1,7 @@
 # OpenAgent 独立化与能力融合长期总路线图（Roadmap V1.0）
 
+> **2026-12-22 更新**：当前长期战略已升级为 **Self-improving Autonomous Agent System**，见 [ROADMAP-v2.md](ROADMAP-v2.md)。本文作为 V1.0 历史路线与 Phase 0–8 工程基础保留；与 V2 冲突处以 V2 为准，已锁定产品决策继续有效。V1↔V2 阶段映射与 OA-001…OA-015 任务状态见 V2 第 9–10 节。
+
 制定日期：2026-12-21  
 定位：OpenAgent 长期总路线图与产品/技术决策依据。  
 配套 Phase 0 审计交付物（基于现场代码实测，不是纸面规划）：
@@ -216,3 +218,4 @@ Infrastructure Event Bus / DI / Persistence / Permission / Logging / Config / Se
 ## 8. 文档变更记录
 
 - 2026-12-21：创建 Roadmap V1.0；记录 Phase 0 审计结果、现场能力修正（Cherry 已有 Computer Use/Browser/Memory/Skills/MCP 等基础，禁止重复造轮子）、待决事项与 Phase 1 下一步。
+- 2026-12-22：战略升级，新增 [Roadmap V2.0](ROADMAP-v2.md)（Self-improving Autonomous Agent System）；本 V1.0 保留为历史与工程基础，不改写既有阶段结论。桌面技术栈确认保持 Electron + TypeScript；OA-001…OA-015 新任务与 V1 映射见 V2 §9–§10。
