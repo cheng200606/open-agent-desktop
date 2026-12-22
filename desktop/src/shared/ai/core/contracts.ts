@@ -55,7 +55,7 @@ export interface OpenAgentEventPayloads {
     approved: boolean
     reason?: string
   }
-  'agent.reflected': { taskId?: string; summary?: string }
+  'agent.reflected': { taskId?: string; summary?: string; attempt?: number }
   'memory.updated': { memoryId?: string; scope?: string; action?: string }
   'plugin.loaded': { pluginId: string; kind?: string }
   'plugin.unloaded': { pluginId: string; kind?: string; reason?: string }
